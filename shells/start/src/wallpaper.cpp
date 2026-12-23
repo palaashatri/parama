@@ -167,7 +167,7 @@ void draw_lights(Canvas& c, Rect a, const WallpaperState& s) {
     if (hour > 5 && hour < 20) night.hour = 21.5f; // these only show in the dark
     const auto [l, day, disc] = draw_sky(c, a, night);
     constexpr Color kCurtains[] = {rgb(0x3df0a2), rgb(0x35c8e6), rgb(0xa06bff)};
-    constexpr float kStrip = 5;
+    constexpr float kStrip = 2;
     for (std::uint32_t k = 0; k < 3; ++k) {
         const float phase = static_cast<float>(k) * 2.1f, speed = 0.16f + 0.05f * static_cast<float>(k);
         for (float x = a.x; x < a.right(); x += kStrip) {
