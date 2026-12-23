@@ -1,6 +1,8 @@
 # PARAMA OS
 
-PARAMA OS is a capability-oriented x86-64 operating-system research project: a freestanding C23 microkernel and, ultimately, isolated C++23 services and applications. It is **not a Linux distribution**.
+PARAMA is a mobile operating system in the making, on its own microkernel. The plan is a Start screen with live tiles on a phone, and a desktop mode that shows the same running apps in windows. It is written in C23 and C++23 for ARM64 and x86-64, and it is **not a Linux distribution**.
+
+**Today it is only a kernel that boots and draws a diagnostic screen**, on x86-64 in a virtual machine. There is no phone interface, no apps and no ARM64 version yet.
 
 The project is at the M0/M1 stage: the kernel builds reproducibly and passes the QEMU/OVMF boot gate, while Ring 3 processes, IPC, drivers, the compositor and applications are planned milestones.
 
@@ -10,7 +12,7 @@ The project is at the M0/M1 stage: the kernel builds reproducibly and passes the
 - COM1 serial diagnostics, Limine memory-map inspection, a monotonic 4 KiB frame-allocation smoke test and a direct framebuffer boot diagnostic.
 - Reproducible builds: independent build directories produce bit-identical kernel binaries, and the hybrid BIOS/UEFI ISO is assembled from the pinned Limine release.
 - Pixel-exact QEMU/OVMF boot QA with repeated cold boots at multiple resolutions, plus a VirtualBox QA harness for Windows.
-- A documented capability/IPC/service architecture for the planned microkernel, `init` supervisor, user-space drivers, compositor and Doom port.
+- A documented capability/IPC/service architecture for the planned microkernel, `init` supervisor, user-space drivers, compositor, phone and desktop shells, and an optional Linux layer for Android apps. See [AGENTS.md](AGENTS.md).
 
 ## Requirements
 
@@ -71,7 +73,7 @@ qemu-system-x86_64 -machine q35 -m 512M \
 
 ## Usage
 
-The current ISO shows the M1 kernel boot diagnostic: ordered COM1 serial markers and a framebuffer splash. It is a kernel boot diagnostic, not a desktop environment. QA evidence (serial log, screenshot, summary) is written under `build/qa/`.
+The current ISO shows the M1 kernel boot diagnostic: ordered COM1 serial markers and a framebuffer splash. It is a kernel boot diagnostic, not a phone interface or a desktop. QA evidence (serial log, screenshot, summary) is written under `build/qa/`.
 
 ## License
 
