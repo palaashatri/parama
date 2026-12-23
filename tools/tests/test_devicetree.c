@@ -39,7 +39,7 @@ static uint8_t *finish(builder_t *b, uint32_t *size) {
     memcpy(blob + 56 + b->used, b->names, b->names_used);
     return blob;
 }
-typedef struct { const char *stdout_path, *alias, *compatible; uint32_t compatible_size, address_cells, size_cells; bool nested; } shape_t;
+typedef struct { const char *stdout_path, *alias, *compatible; uint32_t compatible_size, address_cells, size_cells; bool nested; const char *status; uint32_t length; } shape_t;
 static uint8_t *make(shape_t c, uint32_t *size) {
     static builder_t b;
     memset(&b, 0, sizeof b);
@@ -54,8 +54,10 @@ static uint8_t *make(shape_t c, uint32_t *size) {
     uint8_t reg[16] = { 0 };
     uint32_t n = 0;
     if (c.address_cells != 1) { put32(reg, 0x12); n = 4; }
-    put32(reg + n, 0x09000000); put32(reg + n + 4, c.size_cells == 2 ? 0 : 0x1000);
-    if (c.size_cells == 2) put32(reg + n + 8, 0x1000);
+    put32(reg + n, 0x09000000); uint32_t length = c.length ? c.length : 0x1000;
+    put32(reg + n + 4, c.size_cells == 2 ? 0 : length);
+    if (c.size_cells == 2) put32(reg + n + 8, length);
+    if (c.status) text(&b, "status", c.status);
     prop(&b, "reg", reg, n + 4 + 4 * (c.size_cells ? c.size_cells : 1));
     end(&b);
     if (c.nested) end(&b);
@@ -88,8 +90,11 @@ int main(void) {
     assert(find(c, &base));
     c.stdout_path = "serial0:115200n8"; c.alias = "/pl011@9000000";
     assert(find(c, &base));
+    c.status = "okay"; c.length = 0x3c;
+    assert(find(c, &base));
 
     base = 7;
+    c = (shape_t)DIRECT; c.stdout_path = "serial0:115200n8";
     c.alias = "pl011@9000000"; assert(!find(c, &base));            /* alias must be a full path */
     c.alias = NULL; assert(!find(c, &base));                       /* alias missing */
     c.stdout_path = NULL; assert(!find(c, &base));                 /* no console chosen */
@@ -100,6 +105,10 @@ int main(void) {
     c = (shape_t)DIRECT; c.compatible_size = 9; assert(!find(c, &base)); /* unterminated text */
     c = (shape_t)DIRECT; c.address_cells = 3; assert(!find(c, &base));
     c = (shape_t)DIRECT; c.nested = true; assert(!find(c, &base)); /* not directly under the root */
+    c = (shape_t)DIRECT; c.status = "disabled"; assert(!find(c, &base));
+    c.status = ""; assert(!find(c, &base));
+    c = (shape_t)DIRECT; c.length = 0x3b; assert(!find(c, &base)); /* too small for the registers */
+    c.address_cells = 1; c.size_cells = 1; assert(!find(c, &base));
     assert(!devicetree_find_pl011(NULL, &base));
     assert(base == 7);
 

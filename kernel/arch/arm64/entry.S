@@ -30,6 +30,19 @@ fault_vectors:
 .set slot, slot + 1
 .endr
 fault_entry:
+    /* A synchronous fault on the guarded read below is an answer, not a crash. */
+    mrs     x2, elr_el1
+    adrp    x0, guarded_read
+    add     x0, x0, :lo12:guarded_read
+    cmp     x2, x0
+    b.ne    fault_report
+    tst     x3, #3
+    b.ne    fault_report
+    adrp    x0, guarded_read_failed
+    add     x0, x0, :lo12:guarded_read_failed
+    msr     elr_el1, x0
+    eret
+fault_report:
     adrp    x0, fault_stack_top
     add     x0, x0, :lo12:fault_stack_top
     mov     sp, x0
@@ -38,6 +51,19 @@ fault_entry:
     mrs     x2, elr_el1
     mov     x29, xzr
     b       arm64_fault
+
+/* bool arm64_can_read32(uint64_t address): false if the read faults. An access
+ * error that hardware reports late, as an SError, is not caught. */
+.global arm64_can_read32
+arm64_can_read32:
+guarded_read:
+    ldr     w1, [x0]
+    dsb     sy
+    mov     w0, #1
+    ret
+guarded_read_failed:
+    mov     w0, #0
+    ret
 
 .section .bss, "aw", %nobits
 .balign 16
