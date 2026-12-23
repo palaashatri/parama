@@ -1,8 +1,8 @@
 # PARAMA OS
 
-A capability-oriented x86-64 operating-system research project: a freestanding
-C23 microkernel and, ultimately, isolated C++23 services and
-applications. It is **not a Linux distribution**.
+A mobile operating system with a desktop mode, on its own microkernel: a
+freestanding C23 kernel and, ultimately, isolated C++23 services and
+applications for ARM64 and x86-64. Only the x86-64 kernel boots today. It is **not a Linux distribution**.
 
 **Actual implemented state:** initial **M0 / M1 code**, compiled ELF and
 host tests. First UEFI/VirtualBox boot has **not been verified by the authoring
@@ -13,13 +13,17 @@ boot diagnostic**, not a desktop environment.
 The authoritative architecture, ABI proposals, milestones and completion evidence
 are in [AGENTS.md](../AGENTS.md); do not create separate competing truth documents.
 
-## Future desktop direction: SLOPOS integration
+## Direction: a phone that is also a desktop
 
-**[SLOPOS](https://github.com/palaashatri/rust-slopos) is the intended eventual full desktop environment on PARAMA**, running on PARAMA's kernel with `init` supervising native apps and one sole compositor/windowing service. PARAMA M7 retains a **minimal provisional proof shell** for testing graphics/input/restarts; it is not a rival production desktop. SLOPOS would need versioned capability-checked adapters and a genuine non-Linux user-space runtime before anything can run natively.
+**PLANNED, not implemented.**
 
-Future SLOPOS personalization is **Windows XP-class**, not merely dark/light: clean-room **System 7/Platinum Classic**, **Sinty-inspired Modern**, additional declarative styles, independently selectable Dock/taskbar layout profiles, icon packs, accessibility prefs and coherent first-party app controls. PARAMA inherits SLOPOS's licensed symbolic icon manifest and, later, original brand-icon family. Its design rules come from the [SLOPOS Design Bible](https://github.com/palaashatri/rust-slopos/blob/main/docs/CONTRACT.md#52-slopos-design-bible--design-language-principles-tokens-and-review), and it must not fork another theming engine. [Loom](https://github.com/palaashatri/rust-loom) portability remains a separate Rust/Slint/backend challenge.
+- **Phone:** a Start screen of live tiles, in the spirit of Windows Phone 8, with original icons and an open font.
+- **Desktop mode:** connect a monitor and the same running apps appear in windows.
+- **Android apps:** through an optional service that answers Linux system calls. The base system has no Linux in it.
+- **Browser:** something based on Chromium, later.
+- **Phone calls:** last, because they need a modem, call audio and reliable wake-up.
 
-**PLANNED, not implemented.** This is not part of the current M0–M10 kernel/desktop acceptance; the existing VirtualBox/QEMU boot and isolation milestones come first. See [AGENTS.md §5.1](../AGENTS.md#51-future-slopos-desktop-hosting-goal-separate-gated-integration-track).
+[SLOPOS](https://github.com/palaashatri/rust-slopos) is a separate Linux desktop and is no longer PARAMA's planned desktop. See [AGENTS.md §5.1](../AGENTS.md#51-phone-and-desktop-interface).
 
 ## Future opt-in desktop intelligence (design contract)
 
@@ -32,21 +36,17 @@ will require M3–M7 primitives, a permissioned app-action broker and user conse
 
 ## Platform compatibility and evidence policy
 
-PARAMA's goal is native capability-enforced computing, not a Linux or Windows compatibility facade. Driver research may reuse concepts and appropriately licensed upstream implementations, but Linux graphics drivers require real kernel-specific DMA, memory, interrupts, firmware and scheduling support—not a simple recompilation. Wine/Raven-like Windows execution remains a separately gated **future user-space compatibility personality** after genuine PARAMA process, storage, graphics and IPC fundamentals are proven.
+PARAMA's goal is native capability-enforced computing, not a Linux or Windows system in disguise. Driver research may reuse concepts and appropriately licensed upstream implementations, but Linux graphics drivers require real kernel-specific DMA, memory, interrupts, firmware and scheduling support—not a simple recompilation. Wine/Raven-like Windows execution remains a separately gated **future user-space compatibility personality** after genuine PARAMA process, storage, graphics and IPC fundamentals are proven.
 
-Every milestone requires repeatable positive/negative VM tests, exact toolchain and source versions, failure traces, component-level licensing and honest hardware/performance claims. A kernel boot splash, loaded executable or isolated benchmark never proves a full desktop or compatibility layer. See [AGENTS.md §5.2](../AGENTS.md#52-driver-portability-windows-compatibility-and-evidence-discipline).
+Every milestone requires repeatable positive/negative VM tests, exact toolchain and source versions, failure traces, component-level licensing and honest hardware/performance claims. A kernel boot splash, loaded executable or isolated benchmark never proves a phone interface, a desktop or a compatibility layer. See [AGENTS.md §5.2](../AGENTS.md#52-driver-portability-windows-compatibility-and-evidence-discipline).
 
-## Future Linux userspace compatibility and original apps
+## Android and Linux programs
 
-[Vinix](https://vinix-os.org/) suggests evaluating a **bounded Linux ELF/syscall compatibility personality** after PARAMA has independently proven native Ring 3, capability IPC, ELF/runtime, files and process lifecycle. [VitruvianOS](https://v-os.dev/) suggests treating session supervision, filesystem metadata and multimedia as coherent platform services. Both are **research references**, not code imports or present functionality; PARAMA's kernel remains a capability-oriented independent microkernel. See [AGENTS.md §5.2.1–2](../AGENTS.md#521-vinixvitruvianos-research-compatibility-personalities-services-and-practical-userspace).
+A planned optional service, `linux-layer`, will answer Linux system calls so unmodified Linux programs, and later Android's own runtime, can run without a Linux kernel. PARAMA must boot and be useful without it. Many banking and payment apps will still refuse to run, because they check for a Google-approved device. See [AGENTS.md §5.2.1](../AGENTS.md#521-the-linux-layer).
 
-A future SLOPOS desktop on PARAMA may expose only **owner-authored, license-audited apps** through an optional catalog. Tricycle and texture-auto-upscaler are forks and excluded from first-party branding. JTorch and Benchmarks are also excluded from the first-party **desktop application** catalog because they are library/QA tools, not desktop products; their independent development continues. Every Java, Python, Rust UI or ML app needs a **real PARAMA-specific runtime/graphics/ABI and memory proof**; no app or Linux/Wine binary runs there merely because its Linux version does. Small-device installations must avoid eager heavyweight runtimes and model files.
+## ARM64 and phones
 
-## Future Raspberry Pi Zero 2 W efficiency and ARM64 goal
-
-The **Pi Zero 2 W** (ARM Cortex-A53 ×4 at 1 GHz, **512 MB RAM**) is PARAMA's deliberately constrained future hardware reference. Kernel, IPC, driver and compositor architectures should be frugal by design: bounded memory/queues, event-driven idle behavior, prompt native input, safe cancellation, honest low-memory failure and graceful opt-out of heavyweight graphical/AI features. Native SLOPOS on PARAMA would share its Classic/Modern themes while keeping PARAMA's compositor.
-
-**This is NOT a supported PARAMA platform today.** PARAMA targets **x86-64 first**, and the Zero 2 W requires a distinct ARMv8-A kernel/boot/interrupt/MMU/peripheral port, actual board drivers and testing—not an x86-64 image or merely recompilation. QEMU ARM virt tests are preparatory, not board proof. See [AGENTS.md §5.3](../AGENTS.md#53-efficiency-first-architecture-and-future-raspberry-pi-zero-2-w--aarch64-port).
+ARM64 is a main target alongside x86-64, but **no ARM64 code exists yet**. Development happens in QEMU on both CPUs; the first real phone is planned to be an iPhone 7, loaded over USB. See [AGENTS.md §5.3](../AGENTS.md#53-arm64-efficiency-and-phone-hardware).
 
 ## 2027 readiness notes
 

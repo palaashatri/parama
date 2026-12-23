@@ -1,8 +1,8 @@
 # PARAMA OS — Authoritative Engineering Specification / AGENTS.md
 
 **Status date:** 2026-12-23  
-**Repository:** standalone freestanding operating-system research project  
-**Target:** x86-64, UEFI, Limine, 4-level paging initially  
+**Repository:** a mobile operating system on its own microkernel, at research stage  
+**Target:** ARM64 and x86-64. Only x86-64 (UEFI, Limine, 4-level paging) boots today; ARM64 is planned (§5.3)  
 **Kernel:** C23, supervisor/ring 0  
 **Services:** freestanding C++23, eventually unprivileged/ring 3  
 **Primary dev host:** Windows 11 + WSL2 Ubuntu or Docker Desktop for compilation + VirtualBox native Windows QA  
@@ -32,10 +32,17 @@ implemented and host checks pass but hardware acceptance has not been executed;
 | M4 capabilities and IPC | PLAN | interface proposals only | security test matrix, transfer/revoke semantics |
 | M5 ELF user loader and runtime | PLAN | none | independent ELF launched in ring 3 |
 | M6 user-space device services | PLAN | none | framebuffer/input driver task isolation |
-| M7 init + desktop | PLAN | none | `init` supervision, compositor and interactive UI |
+| M7 compositor and Start screen | PLAN | none | `init` supervision, two isolated apps, touch and pointer input |
 | M8 asset store | PLAN | none | read-only CONTENT service from application |
-| M9 isolated Doom | PLAN | none | gameplay with input, WAD, frame changes |
+| M9 isolated Doom (optional) | PLAN | none | gameplay with input, WAD, frame changes |
 | M10 crash/recovery | PLAN | none | fault containment and automated recovery |
+| M11 desktop mode | PLAN | none | the same running apps in windows |
+| M12 storage, network, basic apps | PLAN | none | six working apps, data survives a power cut |
+| M13 Linux layer | PLAN | none | one unmodified Linux command-line program |
+| M14 first phone | PLAN | none | boot, screen and touch on an iPhone 7 |
+| M15 Android apps and browser | PLAN | none | one open-source Android app, one Chromium-based browser |
+| M16 phone calls | PLAN | none | a call placed and received on a real network |
+| ARM64 port | PLAN | none; only x86-64 code exists | ARM-00, then every gate from M2 on both CPUs (§5.3) |
 
 **Strict ban on status inflation.** A BIOS/UEFI splash is not a desktop;
 painting directly from kernel is not a user-space graphics driver; running Doom
@@ -78,12 +85,22 @@ the title clipped at the right edge. Both are fixed, with unit tests.
 
 ### 1.1 Goal
 
-PARAMA must ultimately support genuinely isolated user applications and
+PARAMA is a mobile operating system with a desktop mode (owner decision,
+2026-12-23). The phone interface is a Start screen of live tiles; connected to
+a monitor, the same running apps appear in windows. It targets ARM64 and x86-64.
+
+It must ultimately support genuinely isolated user applications and
 user-space services on its **own** kernel; it must not use a Linux kernel,
 Linux host compositor, or compatibility shell disguised as a native OS.
 Limine is only an external bootloader. Initial GUI support may be slow 2D
 software rendering and PS/2 input; acceleration and general hardware support
 come later and must not block basic correct isolation.
+
+**Linux only if needed.** The base system contains no Linux kernel and no Linux
+code, and must boot and be useful without either. Android and Linux programs run
+through `linux-layer`, an optional user-space service started when such an app
+opens and stopped afterwards (§5.2.1). A Linux-derived driver is a last resort,
+runs alone in its own process, and needs a licence review first (§5.2).
 
 ### 1.2 Layering
 
@@ -124,11 +141,15 @@ new work. PARAMA itself is always written in capitals.
 | `capabilities` | DHARMA | kernel core | typed objects, rights, handle tables, revoke/transfer | global service name discovery |
 | `ipc` | VĀYU | kernel core, libparama | IPC endpoints, blocking notifications, shared-memory mapping | pretending a ring buffer alone provides isolation |
 | `arch/x86_64` | VAJRA | kernel | GDT/TSS, IDT, exception handling, IRQ dispatch, syscall entry | C++ service callbacks in ring 0 |
+| `arch/arm64` | — | kernel | exception vectors, page tables, interrupt controller, timer, syscall entry | the same; also any policy that differs from x86-64 |
 | `drivers` | VISHWAKARMA | services | hardware/resource-specific user-space drivers | arbitrary physical map access |
 | `init` | GARUDA | service | initial process supervision, restarts, capability handoff | direct kernel-object modification |
 | `assets` | CHITRAGUPTA | service | immutable asset store, optional later persistence | unmediated kernel storage parsing |
 | `app-policy` | KAVACHA | service/lib | app policy, manifest and isolated launch requests | substitute for kernel enforcement |
 | `compositor` | SURYA | service | window surfaces, composition, focus, event routing | direct unmanaged PCI or port I/O |
+| `start` | — | shell | Start screen, live tiles, app switching on a phone | drawing other apps' content, special kernel rights |
+| `desktop` | — | shell | windows, taskbar and launcher when a monitor is connected | restarting or duplicating running apps |
+| `linux-layer` | — | optional service | answering Linux system calls for Android and Linux programs | being required to boot, any ambient device or file access |
 | `doom` | YAMA | app | doomgeneric port and game event loop | ring 0 or linker-integrated rendering |
 | process | JĪVA | concept | user process/task entity | a separate daemon without code |
 
@@ -259,7 +280,7 @@ provisioning can use internal kernel calls, not ambient syscalls.
 - Display protocol becomes shared only after M6 device service and the M7 compositor
   exist. Tests must check no out-of-bounds writes, window stacking, input focus,
   pointer clipping, event queue overflow and rendering while a client crashes.
-- USB, GPU acceleration and multi-monitor support are post-M10 milestones.
+- USB, GPU acceleration and more than one external monitor are post-M10 work.
 
 ### 2.7 Hardening, DMA isolation and memory-safety baseline (2027 review)
 
@@ -306,6 +327,7 @@ PARAMA/
   third_party/                     vendored interfaces with license notices
   kernel/
     arch/x86_64/                  Limine handoff, serial, IDT, trap/syscalls
+    arch/arm64/                   planned ARM64 equivalent
     core/memory/                  PMM/VMM (boot allocator currently)
     core/scheduler/               planned scheduler
     core/capabilities/            planned capability management
@@ -319,6 +341,9 @@ PARAMA/
   services/assets/                 planned asset store
   services/compositor/             planned compositor
   services/app-policy/             planned launcher/policy
+  services/linux-layer/            planned, optional: Linux system calls
+  shells/start/                    planned phone Start screen
+  shells/desktop/                  planned desktop mode
   apps/doom/                       planned Doom port
   tools/tests/                     host unit tests and ELF checks
   tools/scripts/                   ISO build, host unit tests, VM QA
@@ -373,12 +398,12 @@ without the integration owner's approval. Assign work packages such as:
 |---|---|---|
 | A: Build/CI | `tools/`, `.github/`, `toolchain/` | reproducible build, fixed SHA, VM gates |
 | B: Memory | `kernel/core/memory/` | alloc/free, guards, self-tests |
-| C: Arch/traps | `kernel/arch/x86_64/` | trap frame, exception unit/integration tests |
+| C: Arch/traps | `kernel/arch/` | trap frame, exception unit/integration tests |
 | D: ABI | `include/parama/abi/` | layout static asserts, error and rights model |
 | E: Scheduler | `kernel/core/scheduler/` | scheduler queue tests after trap contract frozen |
 | F: Runtime | `lib/libparama/` | user startup and clean ELF once ABI frozen |
 | G: User services | `services/` | separate targets, only after runtime/IPC gates |
-| H: Desktop/Doom | `apps/`, `services/compositor/` | only after graph/asset/input protocols frozen |
+| H: Shells/apps | `apps/`, `shells/`, `services/compositor/` | only after graph/asset/input protocols frozen |
 | Integrator | `AGENTS.md`, root build and linker changes | review, merge, end-to-end VM proof |
 
 Do not split across permanent git branches as a substitute for component
@@ -389,6 +414,15 @@ agents invent incompatible headers.
 ---
 
 ## 4. Milestones and acceptance gates
+
+M0 to M7 lead to the first demo. M8 adds the asset service, M9 is optional, and
+M10 is the reliability gate for everything before it. M11 to M16 add the rest of the phone.
+
+**Both CPUs.** From M2 on, a gate passes only when it passes on x86-64 and on
+ARM64 in QEMU. Gates below use x86 terms; §5.3 gives the ARM64 equivalents. If
+only one CPU has been tested, record that CPU as `PASS` and the other as `PLAN`.
+
+No phone is needed before M14.
 
 ### M0 — Reproducible kernel build (first prerequisite)
 
@@ -469,24 +503,27 @@ address-space inspection.
   driver tasks. IRQ notification capabilities and bounded event queues.
 - No user-space hardware authority without capability; port permissions
   must be precisely scoped. Display/video protocol v1 defined.
-- M6 drivers use no DMA. A later DMA-capable driver is accepted as isolated
-  only under §2.7's IOMMU rule; otherwise it is documented as trusted.
+- Touch: in QEMU, a virtio touch device. It uses DMA, so the next rule applies.
+- The framebuffer and PS/2 drivers use no DMA. A DMA-capable driver is accepted
+  as isolated only under §2.7's IOMMU rule; otherwise it is documented as trusted.
 
-**Gate:** simulated pointer/key events originate from VM-injected scancodes,
+**Gate:** simulated touch/pointer/key events originate from VM-injected input,
 driver tasks are in ring 3, killing input driver leaves kernel alive, and
 invalid driver accesses cause only that driver to fail.
 
-### M7 — Compositor, desktop and `init` restart
+### M7 — Compositor and Start screen (first demo)
 
-- Window/surface registry, software compositor, cursor, background, focus,
-  clipping and damage tracking; basic UI component toolkit starts here.
-- A real input-driven desktop shell process with at least two independent
-  client surfaces, a focused window, and a stable render loop.
+- Window/surface registry, software compositor, focus, clipping and damage
+  tracking; the basic UI component toolkit starts here.
+- `start` runs as an ordinary client of the compositor and shows live tiles.
+- Two independent apps, opened from their tiles by touch or pointer.
+- A tile is data the app hands over, so its app can sleep while the tile shows.
 
-**Gate:** screenshot image-content checks, input test causes a changed pixel
-region and changed surface focus, client buffer bounds enforced, repeated
-window open/close without leaked capabilities. Killing compositor triggers
-supervised clean restart.
+**Gate:** crash one app: the other app and Start keep running, and the crashed
+app opens again from its tile. Screenshot image-content checks; an input test
+changes a pixel region and the focused app; client buffer bounds enforced;
+repeated open/close leaks no capabilities; killing the compositor triggers a
+supervised clean restart; an idle Start screen does not redraw.
 
 ### M8 — Immutable asset server
 
@@ -499,7 +536,7 @@ supervised clean restart.
 asset I/O does not require Ring 0 file parsing, client cannot write server
 memory and service can restart.
 
-### M9 — Isolated Doom
+### M9 — Isolated Doom (optional)
 
 - Incorporate a properly licensed doomgeneric revision and document its
   source provenance. Include required runtime/file/memory/timing/input APIs;
@@ -519,57 +556,110 @@ read, quitting returns to the compositor, kernel remains alive.
 ### M10 — Production-direction reliability gate (not "production OS" claim)
 
 **Gate:** 100 cold boots, 10k IPC operations under fault injection, repeatable
-Doom start/exit, process leak checks, negative rights tests, service restart
+app start/exit, process leak checks, negative rights tests, service restart
 and screenshot parity. No privileged escalation in tests. Persistent-storage,
 network, USB, sound, accelerated graphics and hardening are **separate future
 milestones**; do not call M10 a production-complete general-purpose OS.
+
+### M11 — Desktop mode
+
+- `desktop` is a second shell over the same compositor and the same processes.
+  Each app has one layout that adapts: full screen on the phone, a window on a
+  monitor.
+
+**Gate:** connect and disconnect a second QEMU display 100 times with two apps
+open; process IDs and unsaved app state survive; keyboard and mouse drive the
+windows; the phone screen stays usable.
+
+### M12 — Storage, networking and basic apps
+
+- A user-space filesystem service on virtio block storage and a user-space
+  network stack on virtio networking, each with its own capabilities.
+- Settings, Files, Notes, Clock, Calculator and Photos. Settings only shows
+  controls that work.
+
+**Gate:** power cut during a save leaves the old file or the new one, never a
+damaged one; killing the network service does not affect offline apps; each app
+passes a real create, close, restart, reopen workflow.
+
+### M13 — Linux layer
+
+- See §5.2.1. Gates COMPAT-01 and COMPAT-02.
+
+**Gate:** one unmodified Linux command-line program runs correctly on each CPU,
+the system boots and M7 passes with `linux-layer` absent, and the layer's
+process exits when its last program does.
+
+### M14 — First phone
+
+- iPhone 7, loaded over USB from a computer after every restart (§5.3). Boot,
+  screen and touch, then storage and Wi-Fi if practical. Can start once M5
+  passes on ARM64.
+
+**Gate:** 10 loads in a row reach the Start screen and accept touch; the phone
+still starts iOS afterwards.
+
+### M15 — Android apps and a browser
+
+- See §5.2.2. Android's own runtime on `linux-layer`, then one simple
+  open-source app in a PARAMA window, then wider support.
+- A Chromium-based browser: decide here between a native port and running its
+  Linux build on `linux-layer`, by which is easier to keep patched.
+
+**Gate:** the app installs, opens, saves, closes and reopens in both shells
+without access to files or devices it was not granted. The browser keeps its
+sandbox on; a browser with the sandbox off does not pass.
+
+### M16 — Phone calls
+
+- Start with a USB modem on a PC, so no phone is needed. Then SIM handling, call
+  audio, waking from sleep for an incoming call, and VoLTE for 4G-only networks.
+
+**Gate:** place, receive and end calls on a real network, including an incoming
+call while asleep, with the modem, network and call length recorded. Until this
+is reliable, documentation must say PARAMA cannot be anyone's only phone, and
+must not suggest that emergency calls work.
 
 ---
 
 ## 5. Visual quality and future platform direction
 
 After M7, implement a reusable primitive/component library before first-party
-apps. The shell should use an explicit theme/layout/component contract
-instead of many incompatible hardcoded widgets. Basic first-party app roadmap:
-launcher, settings, terminal, file manager, task monitor, notification
-center, screenshots, network/audio control (when drivers exist), text editor.
+apps. Both shells and all apps use one theme/layout/component contract
+instead of many incompatible hardcoded widgets. The first apps are the six in
+M12. Notifications, a terminal, a task monitor and screenshots come after them.
 Only expose controls that work against real system services. HDR, VRR,
 accelerated compositing, USB, Wi-Fi, hardware compatibility, suspend/resume,
 accessibility, localization, software installation and secure updates are
 later foundational work, not decorative checkboxes.
 
-Hardware scope is **VirtualBox and QEMU x86-64 first**. Real PCs need firmware,
+Hardware scope is **QEMU on both CPUs, plus VirtualBox for x86-64**. Real PCs need firmware,
 ACPI/APIC/IOMMU support, PCI enumeration and drivers, plus safety/recovery
 strategies. Never encourage installing this unfinished kernel onto a primary
 disk, erasing partitions or changing Secure Boot settings for the experiment.
 
-### 5.1 Future SLOPOS desktop-hosting goal (separate, gated integration track)
+### 5.1 Phone and desktop interface
 
-**Status: DESIGNATED FUTURE DESKTOP / NOT IMPLEMENTED.** [SLOPOS](https://github.com/palaashatri/rust-slopos) is PARAMA's **intended eventual complete desktop environment**, not just one optional shell among competing full desktop projects. PARAMA's M7 graphical proof still needs its own minimal bootstrap shell to validate independent surfaces, focus, input and restart. That proof shell is **not a separate production DE**. The eventual SLOPOS UI is gated on genuinely isolated user applications, complete enough services and graphics support. This designation does **not** alter the kernel, `init`, the compositor, the current M0–M10 acceptance, or PARAMA's independence from Linux.
+**Status: PLAN.** Nothing here exists yet.
 
-**Non-negotiable boundaries:**
+- **Look:** Windows Phone 8 in spirit: live tiles, large type, black background,
+  content before decoration. Use original icons and an openly licensed font. Do
+  not copy Microsoft's icons, fonts, sounds, names or screens.
+- **One compositor, two shells.** The compositor owns display, input routing and
+  focus. `start` and `desktop` are ordinary clients with no special kernel
+  rights, and either can restart without closing apps.
+- **One app, one process, one adaptive layout.** Switching between phone and
+  desktop mode resizes an app. It never restarts it or opens a second copy.
+- **Tiles are data.** An app gives `start` a small, bounded description to draw.
+  Tile content cannot run code or draw outside its tile.
+- **Input:** touch, pointer and keyboard all work in both shells. Text can be
+  enlarged, and nothing depends on colour alone.
 
-- SLOPOS today targets Linux, Rust, X11/Openbox, GTK-backed components and Linux service providers. These APIs **do not exist on PARAMA**. Future SLOPOS on PARAMA must use an explicit capability-checked, versioned **PlatformBackend** port for process launch, storage/files, clock, threads, IPC, shared memory, window surfaces, input, clipboard, font/text, audio, network and OS permission services. Unsupported services are exposed as unavailable, never faked by Linux shims.
-- **One compositor authority and one intended desktop UI:** The compositor owns the graphics/display/input composition lifecycle; SLOPOS owns launcher, Dock, menu bar, shell, native UI toolkit, Settings, apps, themes and user-facing interaction. Preferred port is capability-restricted SLOPOS processes as compositor clients through versioned surface/input/clipboard protocols. Porting SLOPOS compositor internals *into PARAMA's compositor* would require a separate explicit architecture review; never run two competing compositors. An eventual Linux Wayland backend is not a PARAMA ABI.
-- The SLOPOS toolkit and shell must run outside the kernel (ring 0), with the same capability/IPC constraints as any untrusted native app. Keep fonts, layout, rendering and theme data in user mode; no extra kernel GUI code or omnipotent screen/input agent.
-- Optional [Loom](https://github.com/palaashatri/rust-loom) integration is a **further independent dependency**: Loom uses Rust/Slint, and a native PARAMA target would require an actually working Rust target/runtime, allocator/threading, filesystem, graphics/Slint backend, input/font services and app packaging. SLOPOS being shown on PARAMA is not proof that Loom runs.
-- Future SLOPOS Vision and Intelligence features must obey PARAMA's capability security. Model inference, screen capture, app automation and any cross-app content sharing require revocable, scoped permissions, clear user intent and enforced isolation. X11-style global unrestricted input capture is not a future security contract.
-- Support clean-room licensing, original assets, separate build/acceptance evidence and independent projects. Do not let a desired themed demo redefine the kernel, IPC, filesystem, driver or release-readiness gates.
-- **Shared customizable presentation:** PARAMA must **not** fork or reimplement a second full theme engine. Future native SLOPOS on PARAMA inherits SLOPOS's Windows XP-class declarative visual styles, independent desktop layout/interaction profiles, icon packs, accessibility rules and user preferences. Built-in styles are clean-room **System 7/Platinum Classic** and **Sinty/Singularity-inspired SLOPOS Modern**, with third-party theme packages and interchangeable Dock/taskbar layout only where the native backend supports them. A theme pack is data: no embedded arbitrary privileged code or silent permission changes. Respect licensing for Sinty's external design reference. The design language, semantic token roles, theme matrix, anti-patterns and review checklist come from the **SLOPOS Design Bible** (`rust-slopos/docs/CONTRACT.md` §5.2). PARAMA's backend consumes it unchanged and does not add PARAMA-specific design rules. Where the compositor or the hardware cannot render a style's effect (for example blur or elevation on the Pi Zero 2 W in §5.3), the backend reports a documented capability fallback; it does not restyle locally.
-- **Shared icon identity:** SLOPOS's `assets/icons/symbolic/app-symbols.json` and `assets/icons/symbolic/lucide/` contain a **licensed Lucide symbolic prototype set** (12 app-list glyphs), not original colorful app-brand icons. PARAMA should consume the same versioned manifest/assets through an authorized port, with attribution preserved, instead of making a competing PARAMA icon family. Original colorful Dock/launcher art and graphical/runtime integration remain later milestones.
-
-**Prerequisites before any integration prototype:** M3 genuine ring-3 process isolation; M4 capability transfer/revocation and IPC; M5 real independent user executable loader/runtime; M6 usable user-mode input/video interfaces; M7 real `init`/compositor graphical app lifecycle; adequate filesystem and rendering APIs for the bounded sample. Subsequent daily-use positioning depends on reliable persistent storage, keyboard/mouse/hardware drivers, update/recovery, networking/audio and policy security—these are **not** all delivered by M10.
-
-| Future gate | Proposed evidence (after prerequisites, not a current milestone) |
-|---|---|
-| PRM-SLOPOS-01 | Freeze a minimal versioned compositor–SLOPOS surface/input/clipboard ABI and its capability ownership; denied/invalid capability tests must fail closed. |
-| PRM-SLOPOS-02 | Boot PARAMA in QEMU/VirtualBox and start a **separate ring-3 SLOPOS UI sample** under `init`, with real framebuffer/window, pointer and keyboard, both Classic/Modern theme token states and an authentic symbolic glyph, and verified resource isolation. |
-| PRM-SLOPOS-03 | Launch, close, crash and restart the sample independently of the kernel and compositor; prove no cross-process surface/input leakage, unauthorized control or kernel panic; record screenshots and serial/VM artifacts. |
-| PRM-SLOPOS-04 | Only when durable file semantics exist, open/save/reopen a native sample; optionally evaluate Loom app portability as its own **separate** future work, never infer it from the sample GUI. |
-
-**Counterparts elsewhere (pointers only; each project evidences its own gate):** PRM-SLOPOS-01 to -04 ↔ SLOPOS FUT-PARAMA; the future additional design gate below ↔ SLOPOS FUT-UI (`rust-slopos/docs/CONTRACT.md` §21.7.6); PRM-SLOPOS-04's Loom note ↔ Loom's `AGENTS.md` §15, which assumes no PARAMA target; §5.3 ARM-04 ↔ SLOPOS EDGE-04 and Loom LOOM-EDGE-04.
-
-These entries are aspirations, not runnable QA claims. Do not rename an M7 framebuffer primitive a completed SLOPOS desktop, and do not schedule this track before independent milestone prerequisites are verified. **Future additional design gate:** independently change a safe visual style, icon pack and desktop layout profile (e.g. Dock versus taskbar), preserve a11y and application behavior, and rollback malformed or unsupported theme data. This is not an M0–M10 gate.
+**SLOPOS is a separate project** (owner decision, 2026-12-23).
+[SLOPOS](https://github.com/palaashatri/rust-slopos) stays a Linux desktop. It is
+no longer PARAMA's planned desktop, and PARAMA takes no themes, icons, toolkit or
+apps from it. This retires the former PRM-SLOPOS-01 to -04 gates. SLOPOS's and
+Loom's own documents may still point to them until they are updated.
 
 ### 5.2 Driver portability, Windows compatibility and evidence discipline
 
@@ -578,8 +668,8 @@ These entries are aspirations, not runnable QA claims. Do not rename an M7 frame
 **Reuse tested foundations where sound; don't equate Linux source with portable drivers.**
 
 - Before authoring a kernel subsystem, graphics driver, runtime, parser, OS abstraction or full protocol implementation, compare existing upstream implementations, exact versions, platform assumptions, licenses and long-term maintenance. Define a **minimal versioned abstraction** and an actual failing use case before choosing to rewrite. A reuse decision must survive security, determinism and the C23 kernel/C++23 user-service boundary; third-party reuse does not excuse unverified behavior.
-- Linux DRM/KMS/Mesa and Intel/AMD/NVIDIA driver research is relevant, but Linux drivers depend on kernel-specific memory allocators, DMA/IOMMU, interrupts, synchronization, worker queues, power management, GEM/TTM, firmware and driver-model contracts. **Source access does not make them drop-in drivers for the kernel.** First verify software framebuffer → VirtIO GPU and the compositor's client protocol in QEMU/VirtualBox; only then design a versioned compatibility or adapter strategy for one selected hardware family, with hardware/firmware-specific proof. Keep user-mode drivers in `services/drivers/` and hardware rights behind kernel capabilities. Evaluate permissive/compatible code and fully document any GPL-derived driver obligation.
-- Wine/Proton, Raven or another PE/Windows-API runtime might inform a **future user-space Windows personality**: PE image loading, Windows user-mode APIs, objects/handles, processes/threads, registry/filesystem and graphics translation behind capability-checked PARAMA service adapters. No Windows emulation logic belongs in the kernel merely to run applications. On Linux-hosted SLOPOS, Wine/Proton integration is the near-term path; PARAMA must independently implement required process/VM/IPC/runtime/filesystem/graphics facilities, and its security architecture must not be bypassed to satisfy Win32 compatibility.
+- Linux DRM/KMS/Mesa and Intel/AMD/NVIDIA driver research is relevant, but Linux drivers depend on kernel-specific memory allocators, DMA/IOMMU, interrupts, synchronization, worker queues, power management, GEM/TTM, firmware and driver-model contracts. **Source access does not make them drop-in drivers for PARAMA.** Prefer a native driver. A Linux-derived one is allowed only when it is the only realistic choice (Wi-Fi and GPU are the likely cases), alone in its own process, after its licence obligations are reviewed. First verify software framebuffer → VirtIO GPU and the compositor's client protocol in QEMU/VirtualBox; only then design a versioned compatibility or adapter strategy for one selected hardware family, with hardware/firmware-specific proof. Keep user-mode drivers in `services/drivers/` and hardware rights behind kernel capabilities. Evaluate permissive/compatible code and fully document any GPL-derived driver obligation.
+- Wine/Proton, Raven or another PE/Windows-API runtime might inform a **future user-space Windows personality**: PE image loading, Windows user-mode APIs, objects/handles, processes/threads, registry/filesystem and graphics translation behind capability-checked PARAMA service adapters. No Windows emulation logic belongs in the kernel merely to run applications. PARAMA must independently implement required process/VM/IPC/runtime/filesystem/graphics facilities, and its security architecture must not be bypassed to satisfy Win32 compatibility.
 - Define **separate compatibility gates** for minimal PE loader, basic console GUI, install/uninstall and persistence, window interaction, real graphics API use, and full real-world application workflows. A loaded executable, framebuffer splash or DLL symbol resolving does not prove Windows compatibility, GPU acceleration or game support. Raven's host dependencies must be ported or replaced, never assumed available.
 - For any upstream component: retain the exact source commit/hash, documented license for every relevant component, firmware/microcode license and provenance, redistribution obligations, update owner and negative test cases. MIT applies to PARAMA's authored code only; do not label a combined GPL-derived kernel/runtime binary MIT without an explicit reviewed licensing decision.
 
@@ -595,74 +685,122 @@ These entries are aspirations, not runnable QA claims. Do not rename an M7 frame
 | Benchmark | Exact build/hardware/VM configuration, fixed workload, multiple trials, median/tail latency, boot timing, throughput, resource use, faults/crashes and side-by-side baseline under matched conditions |
 
 - Compare systems only with matching capabilities and workload. Faster launch of a tiny partial implementation cannot demonstrate superiority to Wine or a full Windows runtime. Preserve test failures and explicitly label `NOT_RUN`, `BLOCKED` or `PARTIAL` rather than declaring completion through test stubs or unconditional serial messages.
-- AI agents implement bounded approved interfaces and independently tested invariants; do not let a generated code plan redefine kernel architecture. Each PR includes scope/non-goals, reused dependency evaluation, ABI/security/license impact, reproducible commands, artifacts and hashes, negative cases, failure traces and unmet acceptance gates. Integrator retains single-source truth ownership under §§0/3/6. Production/hardware/Windows/SLOPOS promises require actual evidence, not speculative architecture prose.
+- AI agents implement bounded approved interfaces and independently tested invariants; do not let a generated code plan redefine kernel architecture. Each PR includes scope/non-goals, reused dependency evaluation, ABI/security/license impact, reproducible commands, artifacts and hashes, negative cases, failure traces and unmet acceptance gates. Integrator retains single-source truth ownership under §§0/3/6. Production/hardware/Windows/Android promises require actual evidence, not speculative architecture prose.
 
-### 5.2.1 Vinix/VitruvianOS research: compatibility personalities, services and practical userspace
+### 5.2.1 The Linux layer
 
-**FUTURE RESEARCH ONLY — NOT IMPLEMENTED; do not reorder M0–M10.** Vinix (https://vinix-os.org/) illustrates independently developed kernels exposing enough Linux syscall/ELF/musl behavior to run selected Alpine binaries; VitruvianOS (https://v-os.dev/) illustrates keeping Linux drivers while layering BeOS APIs through service/kernel bridges. Neither project is PARAMA, their architectures differ (Vinix monolithic versus PARAMA microkernel; VitruvianOS Linux kernel versus an independent kernel) and their performance/compatibility statements are not evidence of PARAMA support. Upstream code has not been imported.
+**Status: PLAN (M13).** `linux-layer` is an optional user-space service that
+answers Linux system calls, so unmodified Linux programs can run without a Linux
+kernel. It is written for PARAMA; it does not contain Linux.
 
-**Preferred long-term ecosystem order:**
+References, none of them imported: [Starnix](https://fuchsia.dev/docs/contribute/governance/rfcs/0082_starnix)
+does this on Fuchsia, and [Vinix](https://vinix-os.org/) runs selected Alpine
+programs on its own kernel. Neither is evidence about PARAMA.
 
-1. **Native first:** verified process isolation, memory manager, capability IPC, `init` supervision, safe ELF loader, libc/runtime and a functional small SLOPOS shell atop the compositor. Treat basic native Unix-style APIs as a portability aid without weakening capability rights.
-2. **Portable command-line applications:** evaluate a small libc compatibility surface, POSIX semantics and useful programs such as BusyBox/SQLite **only where toolchain and license permit**; compare build-from-source portability with any alternative syscall emulation.
-3. **Opt-in Linux ABI personality:** user-space-supervised syscall dispatcher and process model emulating a deliberately bounded **x86-64 or AArch64** Linux target with ELF interpreter, TLS, `mmap`, `clone`/`futex`, signals, file descriptors, poll/epoll, and relevant musl/glibc ABI behavior. Some Linux behaviors may require narrowly reviewed kernel primitives, not an unrestricted kernel rewrite. This is **an architectural candidate**, not promise of comprehensive binary compatibility, security-equivalent Linux namespaces, or running Alpine distributions.
-4. **Graphical third-party runtimes:** add compatibility display/input/IPC and dynamic-library behaviors only after audited native platform services. The SLOPOS toolkit stays native; Linux UI frameworks and later Wine/Proton are **independently gated** and not automatically portable. Never advertise Windows game support from a trivial ELF/PE loader.
+**Approaches considered**
 
-**Native PARAMA and compatibility guest capabilities must remain separate.** A Linux-compatible guest must not receive global input/screen/device/file authority by default; define process/address-space rights and sandbox semantics explicitly. Reject rather than silently disable sandbox requirements; test negative cases. Keep ABI versions, reproducible syscall/ELF conformance fixtures, unsupported syscall list, graceful `ENOSYS`/error semantics, fault isolation and disk/network file lifecycle evidence.
-
-**Vinix resource lesson:** benchmark real boot-to-app memory and responsiveness under low-RAM constraints, not an isolated kernel boot figure. Optional compatibility servers must be unloaded when unused and preserve the future 512 MB Raspberry Pi Zero 2 W target. Platform-specific ARM64 porting is a separately gated hardware program, not enabled by this userspace plan.
-
-**VitruvianOS integration lesson:** copy *boundaries*, not its Linux-specific kernel modules. `init` should supervise boot, service activation/restart, seat/display ownership and orderly shutdown; there is a single compositor, and eventual SLOPOS is its client. Metadata/FS watches and typed shared-media services belong in capability-governed user-space servers after real filesystem, IPC, event delivery, audio and device driver contracts exist. No BeOS/Haiku API compatibility is implied or newly scheduled. Preserve accurate per-service resource accounting.
-
-| Future research packet | Prerequisite | First proof (NOT_RUN) |
+| Approach | For | Against |
 |---|---|---|
-| COMPAT-01 | M3–M5 native protected user programs | Small portable libc/CLI executable under native capabilities; full loader/ABI and denied-resource tests |
-| COMPAT-02 | COMPAT-01 and audited Linux ABI design | Versioned Linux syscall/ELF/musl subset with actual unmodified tiny guest program, correct error/futex/signal cases, no host privilege escape |
-| COMPAT-03 | COMPAT-02, compositor/input, independent graphics/runtime | Selected actual third-party GUI workflow; native vs guest resource accounting; no unverified Wine/Alpine generality |
-| SVC-SESSION | `init`/compositor driver and IPC proof | Crash/kill/restart, input and surface release, focus/seat lifecycle, absent-service behavior in a booted VM |
-| SVC-METADATA/MEDIA | Functional file/event/audio services | Real native metadata event and simple media flow with revoked capability negative cases, no eager always-on workloads |
+| **Linux layer (chosen)** | no Linux kernel; fits a microkernel; needs no hypervisor mode | very large, so Android apps arrive late |
+| Android in a small virtual machine (fallback) | real Android, less work | ships a Linux kernel, uses more memory, needs hypervisor mode, which many phones lock |
+| Reimplementing Android's APIs | lightest | immature even on Linux, and still needs a Linux layer |
 
-These do **not** replace the existing M0/M1 build/boot mission or the M7 demonstration, and are not current production gates.
+Switch to the fallback only by owner decision, and only if the layer stalls at
+running Android's runtime without a screen.
 
-### 5.2.2 Original SLOPOS first-party applications on PARAMA (future portability only)
+**Rules**
 
-**Explicit non-candidates:** JTorch is an independent Java numerical library and Benchmarks is an independent JVM QA/benchmark harness. Neither is a bundled SLOPOS/PARAMA desktop application, a Software catalog first-party entry, or a required PARAMA port. Their normal developer-library/tool use on platforms they independently support is unaffected. Do not assign app-icon, shell/theme, GPU/UI port or SLOPOS-specific milestone work to them.
+- Native programs come first. The layer starts after M12.
+- A Linux program gets no input, screen, device or file access by default. The
+  layer holds only the capabilities granted to the app it runs.
+- Linux behaviour stays in the layer. A new kernel primitive needs a separate
+  review and must be useful to native programs too.
+- Refuse unsupported sandbox requests; never silently ignore them. Unsupported
+  calls return a correct Linux error and are listed.
+- Support x86-64 and ARM64 programs, each on its own CPU. Do not claim general
+  Linux compatibility from a few working programs.
 
-SLOPOS defines the **curated original-project inventory and fork exclusion policy** in `rust-slopos/docs/CONTRACT.md` §21.8.2. PARAMA is a potential additional host for only those independently authored, license-audited apps once it has proven their runtime/toolkit dependencies. Explicitly exclude upstream forks such as `palaashatri/tricycle` and `palaashatri/texture-auto-upscaler` from first-party branding. An upstream library may be reused under its license, but it is not claimed as authored by the SLOPOS/PARAMA team.
+| Gate | Prerequisite | First proof (NOT_RUN) |
+|---|---|---|
+| COMPAT-01 | M5 | small C program built from source against `libparama`; full loader and denied-resource tests |
+| COMPAT-02 | COMPAT-01, M12 | unmodified tiny Linux program; correct error, futex and signal cases; no privilege escape |
+| COMPAT-03 | COMPAT-02 | Android's runtime starts and runs a program without a screen |
+| COMPAT-04 | COMPAT-03, M11 | one simple open-source Android app in a PARAMA window, in both shells |
 
-Future application targets require **runtime readiness gates**:
-- Rust/Iced/Slint: native target ABI, allocator, threading, renderer, events, filesystem, input/clipboard, packaging.
-- JVM/Swing/Java libraries: proven supported JDK/JRE, Swing/AWT/headless needs, ONNX or native dependency support and process memory budget; no Java runtime is available by assertion.
-- Python/CustomTkinter/Diffusers: supported interpreter, Tk UI, PyTorch/native libraries, graphics, filesystem and clear memory preflight; do not claim 512 MB local diffusion execution.
-- Linux/Windows binaries: no native target until actual compatible Linux ABI personality or Windows API layer is independently verified; "SLOPOS target" on Linux must not be reinterpreted as PARAMA binary support.
+### 5.2.2 Android apps and Chromium
 
-A lightweight core PARAMA/SLOPOS image must **not** preload all optional runtimes, model weights or developer tools. Preferred distribution is basic native apps + permissioned software catalog; app suites are installed only on supported hardware and with explicit user action. For each eligible app, retain an independently verified portability matrix (native source port / compatibility guest / blocked; platform ABI; UI and model dependencies; minimum memory; functionality and license). Nothing in this section calls these integrations complete.
+**Status: PLAN (M15).** Android apps matter because few people will write PARAMA
+apps until many people use it.
 
-### 5.3 Efficiency-first architecture and future Raspberry Pi Zero 2 W / AArch64 port
+- Use components from the Android Open Source Project, each with its exact
+  revision and licence recorded. Do not bundle Google's own apps or services.
+- **Known limits, to be stated to users:** apps that check for a Google-approved
+  device, which includes many banking and payment apps, will often refuse to
+  run. On x86-64, apps with ARM-only native code need a translator, which is not
+  planned.
+- Record every app claim with app version, CPU, what was tested and what failed.
+- **Chromium** needs threads, shared memory, a sandbox and fast graphics. The
+  ongoing cost is security updates, so do not ship a browser without a plan and
+  an owner for keeping it patched.
 
-**Reference device:** Raspberry Pi Zero 2 W, **quad-core 1 GHz ARMv8-A Cortex-A53 / 512 MB shared RAM / VideoCore IV** (hardware specification: https://www.raspberrypi.com/documentation/computers/zero.html). **Status: DESIGN GOAL / NOT IMPLEMENTED / NOT IN M0–M10 CURRENT x86-64 ACCEPTANCE.** PARAMA's existing x86-64 kernel/Limine/UEFI/VirtualBox-QEMU milestone plan remains authoritative. Aarch64 ARMv8-A is a **different instruction set and board bring-up**, not an extra compiler flag or something validated by x86-64 VM acceptance.
+### 5.3 ARM64, efficiency and phone hardware
+
+**Status: PLAN.** ARM64 is a main target alongside x86-64 (owner decision,
+2026-12-23), not a later port. No ARM64 code exists yet.
+
+- CPU-specific code stays in `kernel/arch/`, behind one interface shared by both
+  CPUs. Everything above it is common code. Agree the interface before M2 code
+  is written, so paging, traps and app isolation are designed once.
+- Never hard-code the page size. Support 4 KB and 16 KB.
+- Hardware layout comes from the bootloader, ACPI or a device tree, not from
+  constants in common code.
+- The capability, IPC, `init` and compositor contracts are identical on both.
+
+| x86-64 term used in this document | ARM64 equivalent |
+|---|---|
+| Ring 0 / Ring 3 | EL1 / EL0 |
+| CR3 | TTBR0_EL1, with the kernel in TTBR1_EL1 |
+| IDT, GDT, TSS | exception vector table (VBAR_EL1), SP_EL1 |
+| `syscall` | `svc` |
+| #PF, CR2 | data/instruction abort, ESR_EL1, FAR_EL1 |
+| APIC, I/O APIC | GIC in QEMU; Apple phones use their own controller |
+| SMEP, SMAP | PXN, PAN |
+| CET | PAC, BTI |
+| VT-d, AMD-Vi | SMMU, or the phone's own IOMMU |
+| COM1 | PL011 in QEMU |
 
 **Kernel/service efficiency contracts applicable to current code reviews:**
 
 - Keep the kernel minimal and predictable: no high-frequency busy-polling or periodic redraw when idle; interrupt/timer-driven waits, bounded IPC queues, bounded handles and object pools, lazy provisioning, zero-copy/shared-memory *only when security and ownership are correct*, lightweight context switches, explicit OOM handling and bounded crash recovery.
 - Allocate memory based on **available physical RAM**, preserving a system reserve for kernel, services and framebuffer. Prevent user-space services, compositor, background jobs or AI features from monopolizing memory. Measure high-water marks, fragmentation, internal allocator overhead and shared-memory accounting; `alloc success` does not establish sustainability.
-- Critical behavior on 512 MB: boot to a small interactive SLOPOS desktop when that target exists, accept text/pointer input promptly, launch/close a tiny native app, retain focus and cancel/stage long disk or CPU work. Network and microSD slowness may delay task completion but must never lock all input or cause fabricated completion. Full modern graphics, 3D acceleration, large Loom documents or on-device ML cannot be promised within that RAM budget.
-- Native port design for future ARM64: choose and document Pi-specific firmware or U-Boot boot path (do **not** assume x86 Limine UEFI, APIC or x86 interrupt ABI); ARMv8 exception levels, page tables, ASIDs, cache/TLB barriers, syscall/trap entry, timer/interrupt controller (including BCM2710's actual interrupt topology), multicore bring-up, MMIO/peripheral memory, mailbox/framebuffer, SD/storage, serial and video/input. Preserve architecture-neutral **capability**, **IPC**, **`init` supervisor** and **compositor** contracts rather than forking a second operating system. Never claim Linux driver code ports without kernel DMA/IRQ/firmware/DRM compatibility and license review (§5.2).
-- **One graphical platform:** SLOPOS remains PARAMA's intended full desktop UI (per §5.1), with PARAMA's own compositor the only one. Pi's VideoCore IV means no assumed Vulkan/HDR/VRR/compositor GPU effects; require a minimal software/rendering path and honest optional feature fallback. Theme, icon and appkit semantics can be shared even if visual effects vary with hardware.
+- Slow storage or networking may delay a task but must never freeze input or
+  report a result that did not happen.
+- Batteries: with the screen off and nothing to do, no timer, driver or service
+  may keep the CPU awake. Count wake-ups in tests from M7 on.
+- The Raspberry Pi Zero 2 W (512 MB) is no longer a planned port. Its memory
+  size stays as a stress setting: M7 must also pass in QEMU with 512 MB.
 
-### Future board evidence and proposed edge targets
+**Test hardware, in order**
 
-| Future ID | Required genuine evidence |
+1. **QEMU** on both CPUs, for M2 to M13.
+2. **An x86-64 PC**, booted from USB without installing. Never write to its disk.
+3. **iPhone 7**, for M14. Its boot ROM has a published flaw (checkm8) that
+   cannot be patched, and Linux ports for it are open to learn from. It must be
+   loaded over USB after every restart. It is not a target for calls.
+4. **Another phone** for M16, chosen then. Prefer one with an unlockable
+   bootloader, public documentation and a modem that others have working.
+
+Never test on a phone someone depends on. Back up any phone first, use only
+hardware the tester owns, and never write to modem or calibration storage.
+
+| Gate | Required evidence |
 |---|---|
-| ARM-00 | Freeze platform-specific boot/ABI/exception/timer/interrupt/device interfaces after an architecture review; boot minimal AArch64 kernel in QEMU virt **with explicitly labeled limits** and prove fault/interrupt/serial behavior. |
-| ARM-01 | Actual Pi Zero 2 W board boot, console/memory-map/interrupt/timer test, real 512 MB accounting, fault isolation and reproducible cold boots. No platform acceptance from QEMU virt alone. |
-| ARM-02 | Correct user-ring (EL0), per-process address spaces, capability isolation, IPC, native ELF loading and user-mode driver interfaces with bounded allocation, negative tests and cleanup on ARM64. |
-| ARM-03 | The compositor on actual VideoCore IV/display path or verified framebuffer fallback: visible pointer/keyboard/surfaces, real input→frame events, no idle redraw storm, service restart and denied capability paths. |
-| ARM-04 | Native SLOPOS small-shell/app workflow with classic/modern theme tokens, measured idle/resident memory, frame/input p95, low-memory pressure and shutdown/restart evidence. Other capability tiers must degrade truthfully. |
+| ARM-00 | The interface in `kernel/arch/` agreed; a minimal ARM64 kernel boots in QEMU `virt` with serial output, a deliberate fault reported correctly, and the M1 boot screen. |
+| ARM-01 | Each gate from M2 to M13 passes on ARM64 in QEMU, recorded separately from x86-64. |
+| ARM-02 | M14 on a real iPhone 7. QEMU results never stand in for it. |
 
-**Provisional usability aspirations pending hardware baseline, not acceptance claims:** once a genuine native desktop exists, at a documented **1280×720** configuration preserve sufficient free memory for an additional lightweight app (candidate **≥128 MiB free/available**, board-specific definition to be validated), target **p95 ≤150 ms** simple local input-to-visible response under light load, and avoid sustained busy polling, continuous idle frames, OOM and uncontrolled swap. Record cold/warm attempts with exact firmware, clock, temperature, display resolution, DMA/GPU reservation, backing storage, build SHA, serial trace and real device memory statistics. A future measured limit may replace these provisional hypotheses without erasing failed evidence. No fabricated "supports Pi" labels.
-
-**Governance:** ARM-00–04 are a **separately authorized future architecture/board port**. Work on x86-64 M0/M1 first; never edit x86 boot/linker/ABI simply to shoehorn ARM or let speculative porting invalidate existing isolation/security tests. If no Pi hardware is available for verification, mark `NOT_RUN/BLOCKED` rather than replacing board proof with emulation.
+A gate with no hardware to run on is `NOT_RUN` or `BLOCKED`, never passed by
+emulation.
 
 ### 5.4 2027 hardware, host and toolchain realities
 
@@ -699,12 +837,13 @@ A lightweight core PARAMA/SLOPOS image must **not** preload all optional runtime
 build on Windows/WSL, fix only actual observed boot/build defects, keep COM1
 logs and screenshot, then repeat 10 cold boots. Once green, partition M2 into
 `PMM free/reclaim`, `paging`, `GDT/IDT + fault diagnostics`, and `timer plumbing`
-with interface-first PRs and independent host unit tests. Do not work on the
+with interface-first PRs and independent host unit tests. Agree the
+`kernel/arch/` interface and pass ARM-00 (§5.3) before writing M2 code. Do not work on the
 compositor or Doom until the Ring 3 and IPC gates are real.
 
 ---
 
-## Future optional SLOPOS Intelligence service (2026-10-28 addition)
+## Future optional intelligence service (2026-10-28 addition)
 
 **Status: PLAN. Not a PARAMA feature at M1.** The authoritative detailed
 integration contract is [docs/intelligence-integration.md](docs/intelligence-integration.md).
@@ -723,9 +862,8 @@ screen, messages, notifications) each require independent grants. Personal
 content must not be sent to cloud backends without explicit permission.
 Never let a model supply executable paths, arbitrary commands, raw pointers,
 capability handles, or system calls. No AI inference, LFM weights, audio runtime
-or large model allocator belongs in the kernel. On the Pi Zero 2 W, the service
-must remain absent or use an explicit external backend; ARM64 port and memory
-budgets still need actual validation.
+or large model allocator belongs in the kernel. On low-memory
+devices the service must remain absent or use an explicit external backend.
 
 Host ABI unit tests are a **CODE-only** result; the M4 kernel IPC, Ring 3 broker,
 trusted confirmation UI, and end-to-end action tests remain entirely unbuilt.

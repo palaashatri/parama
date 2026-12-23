@@ -1,4 +1,4 @@
-# Future SLOPOS Intelligence integration on PARAMA
+# Future intelligence service on PARAMA
 
 **Status: DESIGN ONLY (M1).** This repository does not yet have a functioning
 Ring 3 process, capability system or IPC implementation, so no
@@ -33,8 +33,8 @@ proves end-to-end IPC.
 5. No shared-memory mapping, DMA or driver capability is automatically
    inherited by AI services. Keep buffers bounded and drop unknown versions,
    opcodes, flags and payload lengths.
-6. Compatibility adapter to SLOPOS's Linux-side action registry must translate
-   typed actions, **not** Linux command lines or .desktop Exec fields, into
+6. SLOPOS is a separate project. If the two ever exchange actions, an adapter
+   must translate typed actions, **not** Linux command lines or .desktop Exec fields, into
    PARAMA native app intents.
 
 ## Acceptance gates (not yet passed)
@@ -46,7 +46,7 @@ proves end-to-end IPC.
 - Native PARAMA backend interface, model available/unavailable behavior,
   memory budget and server restart behavior
 - VM boot screenshots + serial evidence demonstrating a real end-to-end
-  SLOPOS-native action, once M7 desktop is in place
+  action in a PARAMA app, once M7 is in place
 
 The Linux implementation is tracked separately in
 [the SLOPOS repository](https://github.com/palaashatri/rust-slopos/blob/feature/local-intelligence-v1/docs/intelligence.md).
