@@ -9,8 +9,8 @@ implemented and host checks pass but hardware acceptance has not been executed;
 
 | Gate | State | Verified evidence | Still required |
 |---|---|---|---|
-| M0 source/toolchain | PASS | 2026-12-23, Ubuntu 24.04 (cloud container, not WSL), Clang/LLD 18.1.3: `build.sh` downloads Limine v12.9.3, SHA-256 verifies, ISO built with checksum printed; `check.sh` passes; three clean builds give identical kernel SHA-256 `d27e5109…ce5084` (x86-64) and `045754b9…4abf3d` (ARM64). First passed 2026-10-24 with kernel `5d38aa69…456ee` | Re-run on a WSL2 host to confirm the Windows path (no change expected) |
-| M1 boot diagnostic — QEMU/OVMF | PASS | 2026-12-23, QEMU 8.2.2 + OVMF `OVMF_CODE_4M.fd`, kernel `d27e5109…ce5084`: `run_qemu_qa.sh --runs 10 --resolution 800x600 --resolution 640x480` → 30/30 cold boots; each has ordered COM1 markers, no fatal, granted mode equal to requested, PNG captured, and screen pixel-identical to a host render of `boot_display.c`; PNGs at 1280x800 and 640x480 manually reviewed (text reads correctly). CI runs the same gate and uploads `build/qa/qemu/` | — (320x200: OVMF offers no mode below 640x480; covered only by host unit test) |
+| M0 source/toolchain | PASS | 2026-12-23, Ubuntu 24.04 (cloud container, not WSL), Clang/LLD 18.1.3: `build.sh` downloads Limine v12.9.3, SHA-256 verifies, ISO built with checksum printed; `check.sh` passes; three clean builds give identical kernel SHA-256 `1a47d916…f1deee` (x86-64) and `21d0e618…2b928a` (ARM64). First passed 2026-10-24 with kernel `5d38aa69…456ee` | Re-run on a WSL2 host to confirm the Windows path (no change expected) |
+| M1 boot diagnostic — QEMU/OVMF | PASS | 2026-12-23, QEMU 8.2.2 + OVMF `OVMF_CODE_4M.fd`, kernel `1a47d916…f1deee`: `run_qemu_qa.sh --runs 10 --resolution 800x600 --resolution 640x480` → 30/30 cold boots; each has ordered COM1 markers, no fatal, granted mode equal to requested, PNG captured, and screen pixel-identical to a host render of `boot_display.c`; PNGs at 1280x800 and 640x480 manually reviewed (text reads correctly). CI runs the same gate and uploads `build/qa/qemu/` | — (320x200: OVMF offers no mode below 640x480; covered only by host unit test) |
 | M1 boot diagnostic — VirtualBox 7.2 (primary) | CODE | Same kernel; `run_qa.ps1` updated for the renamed serial tags but not executed | `run_qa.ps1 -TargetMilestone BOOT` on Windows; repetition option in `run_qa.ps1`; 320x200 if the VirtualBox GOP offers it |
 | M2 memory and exceptions | PLAN | Early monotonic frame source exists, but no fully managed PMM/IDT | fault tests, allocator reclaim, VMM and paging |
 | M3 kernel threading and Ring 3 | PLAN | none | context switch, privilege boundary, isolated tasks |
@@ -27,7 +27,7 @@ implemented and host checks pass but hardware acceptance has not been executed;
 | M14 first phone | PLAN | none | boot, screen and touch on an iPhone 7 |
 | M15 Android apps and browser | PLAN | none | one open-source Android app, one Chromium-based browser |
 | M16 phone calls | PLAN | none | a call placed and received on a real network |
-| ARM-00 ARM64 boot — QEMU `virt` | PASS | 2026-12-23, QEMU 8.2.2 + `QEMU_EFI.fd`, kernel `045754b9…4abf3d`: `run_qemu_qa.sh --arch arm64 --runs 10 --resolution 800x600 --resolution 640x480` → 50/50 cold boots: default, both resolutions, entry at EL2, and a fault-test kernel whose bad read is caught and described. Same serial and pixel checks as x86-64. With no device tree it still boots to the correct screen, without a log (checked once by hand) | No real ARM64 hardware has been tried |
+| ARM-00 ARM64 boot — QEMU `virt` | PASS | 2026-12-23, QEMU 8.2.2 + `QEMU_EFI.fd`, kernel `21d0e618…2b928a`: `run_qemu_qa.sh --arch arm64 --runs 10 --resolution 800x600 --resolution 640x480` → 50/50 cold boots: default, both resolutions, entry at EL2, and a fault-test kernel whose bad read is caught and described. Same serial and pixel checks as x86-64. With no device tree it still boots to the correct screen, without a log (checked once by hand) | No real ARM64 hardware has been tried |
 | ARM64 from M2 on | PLAN | none | every gate from M2 on both CPUs ([hardware.md](hardware.md)) |
 
 **Strict ban on status inflation.** A BIOS/UEFI splash is not a desktop;
@@ -42,8 +42,10 @@ boot-data checks, serial messages (COM1 at 115200 8N1 on x86-64, the PL011 port
 named by the device tree on ARM64), LIMINE usable memory-map
 inspection, a monotonic 4 KiB frame allocation smoke test using HHDM, a direct
 framebuffer diagnostic splash, and a deliberate halt. Everything specific to one
-CPU is behind `kernel/include/parama/arch.h`. On ARM64 a CPU fault is caught and
-described; on x86-64 that arrives with the IDT in M2. A
+CPU is behind `kernel/include/parama/arch.h`. On ARM64 a CPU fault is caught, and
+it is described only once the serial console is up, which needs a PL011 directly
+under the device tree root; otherwise the kernel just halts. On x86-64 fault
+handling arrives with the IDT in M2. A
 read-only bootloader-provided memory map is not a persistent allocator state;
 only `LIMINE_MEMMAP_USABLE` regions may be allocated. No interrupts are enabled
 in M1, no Ring 3 process exists, and no bootloader-reclaimable memory is freed.

@@ -22,9 +22,7 @@ mkdir -p build/tests
 ./build/tests/test_devicetree
 python3 tools/tests/check_docs.py
 # Shared kernel code must stay free of CPU-specific code (docs/hardware.md).
-if grep -rnE '__asm__|\basm\b|0x3f8|COM1 *\+' kernel/main.c kernel/core kernel/include; then
-    echo '[CHECK][FAIL] CPU-specific code outside kernel/arch/' >&2; exit 1
-fi
+python3 tools/tests/check_shared.py kernel
 checked=0
 for pair in "build/kernel.elf x86_64" "build/arm64/kernel.elf arm64" "build/arm64-fault/kernel.elf arm64"; do
     read -r elf arch <<< "$pair"
