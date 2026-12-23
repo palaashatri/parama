@@ -3,7 +3,7 @@
 /* The only interface between shared kernel code and one CPU's code. Each
  * directory under kernel/arch/ implements all of it; shared code contains no
  * CPU instructions, port numbers or device addresses. Grows with each
- * milestone (AGENTS.md 5.3). */
+ * milestone (docs/hardware.md). */
 #include <stdint.h>
 #include <stdbool.h>
 #include "parama/boot_alloc.h"

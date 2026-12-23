@@ -37,6 +37,10 @@ proves end-to-end IPC.
    must translate typed actions, **not** Linux command lines or .desktop Exec fields, into
    PARAMA native app intents.
 
+A model never supplies executable paths, commands, raw pointers, capability handles or
+system calls. No inference, model weights or audio code belongs in the kernel. On
+low-memory devices the service is absent or uses an external backend the owner chose.
+
 ## Acceptance gates (not yet passed)
 
 - Host ABI validation (layout, version, opcodes, lengths, overflow boundary)

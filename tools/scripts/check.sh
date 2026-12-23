@@ -20,7 +20,8 @@ mkdir -p build/tests
     -Ikernel/include tools/tests/test_devicetree.c kernel/core/devicetree/devicetree.c \
     -o build/tests/test_devicetree
 ./build/tests/test_devicetree
-# Shared kernel code must stay free of CPU-specific code (AGENTS.md 5.3).
+python3 tools/tests/check_docs.py
+# Shared kernel code must stay free of CPU-specific code (docs/hardware.md).
 if grep -rnE '__asm__|\basm\b|0x3f8|COM1 *\+' kernel/main.c kernel/core kernel/include; then
     echo '[CHECK][FAIL] CPU-specific code outside kernel/arch/' >&2; exit 1
 fi
