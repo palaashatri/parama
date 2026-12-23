@@ -58,10 +58,14 @@ RENDERER="$ROOT/build/tests/render_splash"
 cc -std=c2x -O1 -Wall -Wextra -Werror -I"$ROOT/kernel/include" -I"$ROOT/third_party" \
     "$ROOT/tools/tests/render_splash.c" "$ROOT/kernel/core/display/boot_display.c" -o "$RENDERER"
 
+# Test a private copy, so a rebuild during the run cannot swap what is being tested.
 # Everything below is about the kernel inside this ISO, not whatever build/ holds.
+cp -- "$ISO" "$QA/tested.iso"
+SOURCE_ISO="$ISO"
+ISO="$QA/tested.iso"
 KERNEL="$QA/kernel.elf"
 xorriso -osirrox on -indev "$ISO" -extract /boot/kernel.elf "$KERNEL" >/dev/null 2>&1 && [[ -s "$KERNEL" ]] || {
-    echo "[QEMU][ERROR] No /boot/kernel.elf in $ISO" >&2; exit 2; }
+    echo "[QEMU][ERROR] No /boot/kernel.elf in $SOURCE_ISO" >&2; exit 2; }
 kernel_sha="$(sha256sum "$KERNEL" | cut -d' ' -f1)"
 
 # Configuration list: "label|iso|expected-resolution|extra checks"
@@ -74,12 +78,14 @@ for res in "${RESOLUTIONS[@]}"; do
     CONFIGS+=("$res|$variant|$res|$DEFAULT_CHECK")
 done
 if [[ "$ARCH" == arm64 ]]; then
-    FAULT_ISO="$ROOT/build/arm64-fault/parama.iso"
-    [[ -f "$FAULT_ISO" ]] || { echo "[QEMU][ERROR] Missing $FAULT_ISO; run build.sh arm64" >&2; exit 2; }
+    FAULT_SOURCE="$ROOT/build/arm64-fault/parama.iso"
+    [[ -f "$FAULT_SOURCE" ]] || { echo "[QEMU][ERROR] Missing $FAULT_SOURCE; run build.sh arm64" >&2; exit 2; }
+    FAULT_ISO="$QA/tested-fault.iso"
+    cp -- "$FAULT_SOURCE" "$FAULT_ISO"
     fault_sha="$(sha256sum "$FAULT_ISO" | cut -d' ' -f1)"
     PAIR="$ROOT/build/arm64-fault/pair.sha256"
     if ! grep -qs "^$kernel_sha " "$PAIR" || ! grep -qs "^$fault_sha " "$PAIR"; then
-        echo "[QEMU][ERROR] $FAULT_ISO is not from the same build as $ISO; run build.sh arm64" >&2; exit 2
+        echo "[QEMU][ERROR] $FAULT_SOURCE is not from the same build as $SOURCE_ISO; run build.sh arm64" >&2; exit 2
     fi
     CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2" "fault|$FAULT_ISO||--expect-fault")
 fi

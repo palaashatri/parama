@@ -21,7 +21,7 @@ compile() { # <output directory> [extra CMake options]
     cmake --build "$1" --parallel
 }
 compile "$OUT"
-rm -f -- "$ROOT/build/arm64-fault/pair.sha256" # written last, once both images match
+[[ "$ARCH" != arm64 ]] || rm -f -- "$ROOT/build/arm64-fault/pair.sha256" # written last, once both images match
 [[ "$ARCH" != arm64 ]] || compile "$ROOT/build/arm64-fault" -DPARAMA_FAULT_TEST=ON
 # Pin and verify the upstream binary distribution. Never execute unverified downloads.
 LIMINE_VERSION=12.9.3
