@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "limine_min.h"
+#include "parama/arch.h"
 #include "parama/serial.h"
 #include "parama/display.h"
 #include "parama/boot_alloc.h"
@@ -26,20 +27,33 @@ __attribute__((used, section(".limine_requests")))
 static volatile struct limine_bootloader_info_request bootloader_request = {
     .id = LIMINE_BOOTLOADER_INFO_REQUEST_ID, .revision = 0
 };
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_dtb_request dtb_request = {
+    .id = LIMINE_DTB_REQUEST_ID, .revision = 0
+};
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t limine_end[] = LIMINE_REQUESTS_END_MARKER;
 
 static boot_allocator_t boot_alloc_state;
-static __attribute__((noreturn)) void stop(void) {
-    for (;;) __asm__ volatile ("cli; hlt");
-}
 static __attribute__((noreturn)) void fatal(const char *message) {
     serial_write("[kernel][FATAL] "); serial_line(message);
-    stop();
+    arch_halt();
 }
+void kmain(void);
 void kmain(void) {
-    serial_init();
+    /* Some CPUs need memory and the device tree to reach their serial port, so
+     * gather what there is first; anything missing is reported just below. */
+    bool have_frames = LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision)
+        && memmap_request.response && hhdm_request.response
+        && boot_allocator_init(&boot_alloc_state, memmap_request.response);
+    const arch_boot_info_t boot = {
+        .hhdm_offset = hhdm_request.response ? hhdm_request.response->offset : 0,
+        .device_tree = dtb_request.response ? dtb_request.response->dtb_ptr : NULL,
+        .frames = have_frames ? &boot_alloc_state : NULL
+    };
+    arch_console_init(&boot); /* without a console the screen still works */
     serial_line("[kernel] PARAMA OS starting");
+    serial_write("[kernel] CPU: "); serial_line(arch_description());
     if (!LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision))
         fatal("Unsupported Limine base revision");
     if (!memmap_request.response || !hhdm_request.response)
@@ -50,7 +64,7 @@ void kmain(void) {
     }
     serial_write("[kernel] HHDM offset: ");
     serial_hex64(hhdm_request.response->offset); serial_write("\n");
-    if (!boot_allocator_init(&boot_alloc_state, memmap_request.response))
+    if (!have_frames)
         fatal("Boot frame allocator initialization failed");
     serial_write("[memory] Usable boot frames: ");
     serial_dec64(boot_alloc_state.free_pages); serial_write("\n");
@@ -82,6 +96,13 @@ void kmain(void) {
         serial_line("[kernel][WARN] No framebuffer from bootloader");
     }
     serial_line("[kernel] BOOT_OK");
+#ifdef PARAMA_FAULT_TEST
+    /* Test builds only: prove that a bad access is caught and described. */
+    if (!arch_faults_reported()) fatal("Fault test needs fault reporting");
+    serial_line("[kernel] Fault test: reading 0x0000dead00000000");
+    (void)*(volatile uint64_t *)(uintptr_t)UINT64_C(0x0000dead00000000);
+    fatal("Fault test read did not fault");
+#endif
     /* This is the M1 diagnostic halt. init, the compositor and apps are NOT running. */
-    stop();
+    arch_halt();
 }

@@ -2,7 +2,7 @@
 
 A mobile operating system with a desktop mode, on its own microkernel: a
 freestanding C23 kernel and, ultimately, isolated C++23 services and
-applications for ARM64 and x86-64. Only the x86-64 kernel boots today. It is **not a Linux distribution**.
+applications for ARM64 and x86-64. Today there is a kernel that boots on both. It is **not a Linux distribution**.
 
 **Actual implemented state:** initial **M0 / M1 code**, compiled ELF and
 host tests. First UEFI/VirtualBox boot has **not been verified by the authoring
@@ -46,7 +46,7 @@ A planned optional service, `linux-layer`, will answer Linux system calls so unm
 
 ## ARM64 and phones
 
-ARM64 is a main target alongside x86-64, but **no ARM64 code exists yet**. Development happens in QEMU on both CPUs; the first real phone is planned to be an iPhone 7, loaded over USB. See [AGENTS.md §5.3](../AGENTS.md#53-arm64-efficiency-and-phone-hardware).
+ARM64 is a main target alongside x86-64. The kernel boots on both in QEMU and stops there; **no real ARM64 hardware has been tried**. Development happens in QEMU on both CPUs; the first real phone is planned to be an iPhone 7, loaded over USB. See [AGENTS.md §5.3](../AGENTS.md#53-arm64-efficiency-and-phone-hardware).
 
 ## 2027 readiness notes
 
@@ -156,17 +156,18 @@ VirtualBox acceptance gate.
 PARAMA/
   AGENTS.md                     single engineering source of truth
   CMakeLists.txt                Clang freestanding kernel build
-  toolchain/x86_64-none.cmake   Clang cross-target
+  toolchain/*-none.cmake        Clang cross-targets, x86_64 and arm64
   kernel/                       implemented kernel entry + diagnostics + boot memory
+    arch/x86_64, arch/arm64     the only CPU-specific code
   boot/limine.conf              boot loader entry
   third_party/limine_min.h      initial minimal protocol ABI, 0BSD
-  tools/scripts/build.sh        reproducible ISO build
+  tools/scripts/build.sh        reproducible ISO build: build.sh [x86_64|arm64]
   tools/scripts/make_iso.sh     ISO packaging (optional Limine resolution variant)
   tools/scripts/build.ps1       Windows -> named Ubuntu WSL bridge
   tools/scripts/build-docker.ps1 Windows -> Docker Desktop alternative
   toolchain/Dockerfile           Docker-based Linux toolchain
   tools/scripts/run_qa.ps1      Windows VirtualBox harness
-  tools/scripts/run_qemu_qa.sh  Linux OVMF boot gate (repeat runs, resolutions)
+  tools/scripts/run_qemu_qa.sh  QEMU boot gate for both CPUs (repeat runs, resolutions)
   tools/scripts/qemu_boot_qa.py one QEMU boot: COM1, screendump, pixel check
   tools/scripts/check.sh        host-side tests
   tools/tests/                  allocator, framebuffer, ELF tests, splash reference renderer
