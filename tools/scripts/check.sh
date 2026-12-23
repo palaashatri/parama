@@ -21,9 +21,9 @@ mkdir -p build/tests
     -o build/tests/test_devicetree
 ./build/tests/test_devicetree
 # Shared kernel code must stay free of CPU-specific code (AGENTS.md 5.3).
-if grep -rnE '__asm__|\basm\b|0x3f8|COM1 *\+' kernel/main.c kernel/core kernel/include; then
-    echo '[CHECK][FAIL] CPU-specific code outside kernel/arch/' >&2; exit 1
-fi
+# This catches assembly files, inline assembly in any spelling, and the PC serial
+# port numbers; it cannot recognise every device address.
+python3 tools/tests/check_shared.py kernel
 checked=0
 for pair in "build/kernel.elf x86_64" "build/arm64/kernel.elf arm64" "build/arm64-fault/kernel.elf arm64"; do
     read -r elf arch <<< "$pair"

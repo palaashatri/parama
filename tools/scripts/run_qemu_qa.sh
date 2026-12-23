@@ -7,8 +7,9 @@
 #   --runs N          cold boots per configuration (default 1; M1 gate uses 10)
 #   --resolution WxH  also boot an ISO variant requesting this Limine mode;
 #                     repeatable. Fails if the kernel reports a different mode.
-# With no --resolution, boots ISO (default: that CPU's ISO under build/) at the firmware's
-# default mode. Each boot is a fresh QEMU process (cold power-on) and must show
+# Always boots ISO (default: that CPU's ISO under build/) at the firmware's default
+# mode. Resolution variants use the kernel taken out of that ISO, and the arm64 fault
+# image must come from the same build as it. Each boot is a fresh QEMU process (cold power-on) and must show
 # ordered serial markers, no fatal, and a screendump identical to a host render of
 # the same kernel display code.
 #
@@ -26,7 +27,7 @@ while [[ $# -gt 0 ]]; do
         --arch) ARCH="${2:?--arch needs a value}"; shift 2 ;;
         --runs) RUNS="${2:?--runs needs a value}"; shift 2 ;;
         --resolution) RESOLUTIONS+=("${2:?--resolution needs a value}"); shift 2 ;;
-        -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}"; exit 0 ;;
         -*) echo "[QEMU][ERROR] Unknown option: $1" >&2; exit 2 ;;
         *) ISO="$1"; shift ;;
     esac
@@ -41,7 +42,7 @@ case "$ARCH" in
     *) echo "[QEMU][ERROR] Unknown CPU: $ARCH (use x86_64 or arm64)" >&2; exit 2 ;;
 esac
 ISO="${ISO:-$OUT/parama.iso}"
-for bin in "$EMULATOR" python3 cc; do
+for bin in "$EMULATOR" python3 cc xorriso; do
     command -v "$bin" >/dev/null || { echo "[QEMU][ERROR] Missing prerequisite: $bin" >&2; exit 2; }
 done
 [[ -f "$ISO" ]] || { echo "[QEMU][ERROR] Missing ISO: $ISO" >&2; exit 2; }
@@ -57,25 +58,37 @@ RENDERER="$ROOT/build/tests/render_splash"
 cc -std=c2x -O1 -Wall -Wextra -Werror -I"$ROOT/kernel/include" -I"$ROOT/third_party" \
     "$ROOT/tools/tests/render_splash.c" "$ROOT/kernel/core/display/boot_display.c" -o "$RENDERER"
 
+# Everything below is about the kernel inside this ISO, not whatever build/ holds.
+KERNEL="$QA/kernel.elf"
+xorriso -osirrox on -indev "$ISO" -extract /boot/kernel.elf "$KERNEL" >/dev/null 2>&1 && [[ -s "$KERNEL" ]] || {
+    echo "[QEMU][ERROR] No /boot/kernel.elf in $ISO" >&2; exit 2; }
+kernel_sha="$(sha256sum "$KERNEL" | cut -d' ' -f1)"
+
 # Configuration list: "label|iso|expected-resolution|extra checks"
 if [[ "$ARCH" == arm64 ]]; then DEFAULT_CHECK="--expect-cpu=ARM64, EL1"; else DEFAULT_CHECK="--expect-cpu=x86-64"; fi
 CONFIGS=("default|$ISO||$DEFAULT_CHECK")
 for res in "${RESOLUTIONS[@]}"; do
     variant="$QA/parama-$res.iso"
-    bash "$ROOT/tools/scripts/make_iso.sh" --arch "$ARCH" "$variant" "$res" >/dev/null 2>"$QA/make_iso-$res.err" || {
+    bash "$ROOT/tools/scripts/make_iso.sh" --arch "$ARCH" --kernel "$KERNEL" "$variant" "$res" >/dev/null 2>"$QA/make_iso-$res.err" || {
         cat "$QA/make_iso-$res.err" >&2; echo "[QEMU][ERROR] Could not build $res ISO variant" >&2; exit 2; }
     CONFIGS+=("$res|$variant|$res|$DEFAULT_CHECK")
 done
 if [[ "$ARCH" == arm64 ]]; then
     FAULT_ISO="$ROOT/build/arm64-fault/parama.iso"
     [[ -f "$FAULT_ISO" ]] || { echo "[QEMU][ERROR] Missing $FAULT_ISO; run build.sh arm64" >&2; exit 2; }
+    fault_sha="$(sha256sum "$FAULT_ISO" | cut -d' ' -f1)"
+    PAIR="$ROOT/build/arm64-fault/pair.sha256"
+    if ! grep -qs "^$kernel_sha " "$PAIR" || ! grep -qs "^$fault_sha " "$PAIR"; then
+        echo "[QEMU][ERROR] $FAULT_ISO is not from the same build as $ISO; run build.sh arm64" >&2; exit 2
+    fi
     CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2" "fault|$FAULT_ISO||--expect-fault")
 fi
 
 {
     echo "PARAMA QEMU boot QA, $ARCH ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
-    echo "kernel sha256: $(sha256sum "$OUT/kernel.elf" | cut -d' ' -f1)"
+    echo "kernel sha256: $kernel_sha (taken from the ISO)"
     echo "iso sha256:    $(sha256sum "$ISO" | cut -d' ' -f1)"
+    [[ "$ARCH" != arm64 ]] || echo "fault iso:     $fault_sha (same build)"
     echo "firmware:      $firmware"
     echo "emulator:      $("$EMULATOR" --version | head -1)"
     echo "runs per configuration: $RUNS"

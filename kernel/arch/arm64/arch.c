@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 void arm64_fault(uint64_t esr, uint64_t far, uint64_t elr, uint64_t slot);
+bool arm64_can_read32(uint64_t address); /* entry.S */
 
 #define READ_SYSREG(name) __extension__({ uint64_t v_; __asm__ volatile ("mrs %0, " #name : "=r"(v_)); v_; })
 
@@ -13,11 +14,13 @@ static volatile uint32_t *uart; /* null until a console is mapped */
 
 /* Maps one 4 KiB device page at its own physical address in the lower half,
  * which Limine leaves unused. The bootloader maps RAM but not devices. This
- * is boot-only scaffolding: M2's memory manager replaces it. Limine
- * guarantees 4 KiB translation granules here; it is not a general rule. */
+ * is boot-only scaffolding: M2's memory manager replaces it. */
 static bool map_device_page(const arch_boot_info_t *boot, uint64_t phys) {
     if (boot->frames == NULL || (phys & 4095u) != 0 || phys >= (UINT64_C(1) << 48)) return false;
-    if ((READ_SYSREG(tcr_el1) & 0x3fu) != 16u) return false; /* not 4-level tables */
+    uint64_t tcr = READ_SYSREG(tcr_el1);
+    if ((tcr & 0x3fu) != 16u || ((tcr >> 14) & 3u) != 0) return false; /* not 4 levels of 4 KiB tables */
+    /* The console is optional and startup is not: leave it the frame it needs. */
+    if (boot->frames->free_pages < 4 + ARCH_BOOT_FRAMES_RESERVED) return false;
     volatile uint64_t *table[4];
     uint64_t table_phys[4];
     for (int level = 0; level < 4; ++level) {
@@ -41,7 +44,12 @@ bool arch_console_init(const arch_boot_info_t *boot) {
     if (!boot || !devicetree_find_pl011(boot->device_tree, &base)) return false;
     if ((base & 3u) != 0 || (base & 4095u) > 4096u - 0x3cu) return false;
     if (!map_device_page(boot, base & ~UINT64_C(4095))) return false;
+#ifdef PARAMA_FAULT_TEST
+    /* Prove that a failed read comes back: if not, this build prints nothing. */
+    if (arm64_can_read32(UINT64_C(0x0000dead00000000))) return false;
+#endif
     volatile uint32_t *port = (volatile uint32_t *)(uintptr_t)base;
+    if (!arm64_can_read32(base + UART_FR * 4)) return false; /* named, but not reachable */
     port[UART_CR] = 0;
     port[UART_IMSC] = 0;       /* no interrupts */
     port[UART_LCRH] = 0x70;    /* 8N1, FIFO on; keep the firmware's speed */

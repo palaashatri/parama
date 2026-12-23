@@ -757,7 +757,8 @@ to be written for both.
 
 - CPU-specific code stays in `kernel/arch/`, behind one interface shared by both
   CPUs: `kernel/include/parama/arch.h`. Everything above it is common code, and
-  `check.sh` fails if assembly or port numbers appear there. Extend the interface
+  `check.sh` fails if assembly or a PC serial port number appears there. It cannot
+  recognise every device address, so review for those. Extend the interface
   at the start of each milestone, before writing either CPU's side.
 - Limine may enter at EL1, or at EL2 with VHE. Both must keep working; the boot
   gate covers both.

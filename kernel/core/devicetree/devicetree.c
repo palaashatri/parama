@@ -4,6 +4,7 @@
 #include "parama/devicetree.h"
 #include <stddef.h>
 #define FDT_MAGIC 0xd00dfeedu
+#define PL011_REGISTERS 0x3cu /* bytes the console driver touches */
 #define FDT_MAX_SIZE (8u * 1024u * 1024u)
 enum { FDT_BEGIN_NODE = 1, FDT_END_NODE = 2, FDT_PROP = 3, FDT_NOP = 4, FDT_END = 9 };
 typedef struct { const uint8_t *p; uint32_t size; } span_t;
@@ -132,8 +133,14 @@ bool devicetree_find_pl011(const void *blob, uint64_t *base) {
     }
     uint32_t address_cells = cells(&t, root, NAME("#address-cells"), 2);
     uint32_t size_cells = cells(&t, root, NAME("#size-cells"), 1);
-    if (!is_pl011 || address_cells < 1 || address_cells > 2 || size_cells > 2) return false;
+    if (!is_pl011 || address_cells < 1 || address_cells > 2 || size_cells < 1 || size_cells > 2) return false;
+    /* No status means enabled; anything but "okay" means leave it alone. */
+    if (find_property(&t, node, NAME("status"), &value)
+        && (!text_at(value, 0, &path) || !(same(path, "okay") || same(path, "ok")))) return false;
     if (!find_property(&t, node, NAME("reg"), &value) || value.size < 4 * (address_cells + size_cells)) return false;
+    const uint8_t *length = value.p + 4 * address_cells;
+    bool large = size_cells == 2 && be32(length) != 0;
+    if (!large && be32(length + 4 * (size_cells - 1)) < PL011_REGISTERS) return false;
     *base = address_cells == 2 ? (uint64_t)be32(value.p) << 32 | be32(value.p + 4) : be32(value.p);
     return true;
 }

@@ -21,6 +21,7 @@ compile() { # <output directory> [extra CMake options]
     cmake --build "$1" --parallel
 }
 compile "$OUT"
+rm -f -- "$ROOT/build/arm64-fault/pair.sha256" # written last, once both images match
 [[ "$ARCH" != arm64 ]] || compile "$ROOT/build/arm64-fault" -DPARAMA_FAULT_TEST=ON
 # Pin and verify the upstream binary distribution. Never execute unverified downloads.
 LIMINE_VERSION=12.9.3
@@ -48,6 +49,7 @@ ISO="$OUT/parama.iso"
 bash "$ROOT/tools/scripts/make_iso.sh" --kernel "$OUT/kernel.elf" --arch "$ARCH" "$ISO"
 if [[ "$ARCH" == arm64 ]]; then
     bash "$ROOT/tools/scripts/make_iso.sh" --kernel "$ROOT/build/arm64-fault/kernel.elf" --arch arm64 "$ROOT/build/arm64-fault/parama.iso"
+    (cd "$ROOT/build" && sha256sum arm64/kernel.elf arm64-fault/parama.iso > arm64-fault/pair.sha256)
 fi
 printf '[BUILD] ISO ready: %s\n' "$ISO"
 printf '[BUILD] ISO SHA256: '; sha256sum "$ISO" | cut -d' ' -f1
