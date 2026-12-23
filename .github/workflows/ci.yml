@@ -38,5 +38,5 @@ jobs:
             build/qa/qemu/**/*.log
             build/qa/qemu/**/*.png
             build/qa/qemu/summary.txt
-            build/brahma.elf
+            build/kernel.elf
           if-no-files-found: warn

@@ -11,7 +11,7 @@ try {
     Write-Host '[BUILD] Creating the Linux cross-toolchain container...'
     & docker.exe build -f toolchain/Dockerfile -t parama-toolchain:0.1.0 .
     if ($LASTEXITCODE -ne 0) { throw "Docker toolchain build failed ($LASTEXITCODE)" }
-    Write-Host '[BUILD] Building BRAHMA and Limine ISO in Docker Desktop...'
+    Write-Host '[BUILD] Building the kernel and Limine ISO in Docker Desktop...'
     & docker.exe run --rm --mount "type=bind,source=$repo,target=/work" parama-toolchain:0.1.0 ./tools/scripts/build.sh
     if ($LASTEXITCODE -ne 0) { throw "Docker PARAMA build failed ($LASTEXITCODE)" }
 } finally {

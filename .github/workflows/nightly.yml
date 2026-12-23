@@ -71,16 +71,16 @@ jobs:
           short="${GITHUB_SHA::7}"
           mkdir -p dist
           cp build/parama.iso "dist/parama-nightly-${short}.iso"
-          cp build/brahma.elf "dist/brahma-nightly-${short}.elf"
+          cp build/kernel.elf "dist/parama-kernel-nightly-${short}.elf"
           cat > dist/README.txt <<TXT
           PARAMA nightly ${GITHUB_SHA}
-          This ISO boots BRAHMA's M1 kernel diagnostic under UEFI (QEMU/OVMF or
+          This ISO boots the M1 kernel diagnostic under UEFI (QEMU/OVMF or
           VirtualBox 7.2). It is not a desktop operating system yet.
             qemu-system-x86_64 -machine q35 -m 512M \\
               -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \\
               -cdrom parama-nightly-${short}.iso -serial stdio
           TXT
-          (cd dist && sha256sum parama-nightly-* brahma-nightly-* > SHA256SUMS.txt)
+          (cd dist && sha256sum parama-nightly-* parama-kernel-nightly-* > SHA256SUMS.txt)
       - name: Publish rolling nightly release
         if: steps.gate.outputs.build == 'true' && github.ref == 'refs/heads/main'
         env:

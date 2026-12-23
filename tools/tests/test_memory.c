@@ -41,6 +41,6 @@ static void error_test(void) {
 int main(void) {
     basic_test();
     error_test();
-    puts("[UNIT][PASS] BHUMI boot frame allocator");
+    puts("[UNIT][PASS] memory: boot frame allocator");
     return 0;
 }

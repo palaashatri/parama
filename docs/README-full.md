@@ -1,7 +1,7 @@
 # PARAMA OS
 
 A capability-oriented x86-64 operating-system research project: a freestanding
-C23 microkernel (**BRAHMA**) and, ultimately, isolated C++23 services and
+C23 microkernel and, ultimately, isolated C++23 services and
 applications. It is **not a Linux distribution**.
 
 **Actual implemented state:** initial **M0 / M1 code**, compiled ELF and
@@ -15,7 +15,7 @@ are in [AGENTS.md](../AGENTS.md); do not create separate competing truth documen
 
 ## Future desktop direction: SLOPOS integration
 
-**[SLOPOS](https://github.com/palaashatri/rust-slopos) is the intended eventual full desktop environment on PARAMA**, with BRAHMA as kernel, GARUDA supervising native apps and SURYA as the sole compositor/windowing service. PARAMA M7 retains a **minimal provisional proof shell** for testing graphics/input/restarts; it is not a rival production desktop. SLOPOS would need versioned capability-checked adapters and a genuine non-Linux user-space runtime before anything can run natively.
+**[SLOPOS](https://github.com/palaashatri/rust-slopos) is the intended eventual full desktop environment on PARAMA**, running on PARAMA's kernel with `init` supervising native apps and one sole compositor/windowing service. PARAMA M7 retains a **minimal provisional proof shell** for testing graphics/input/restarts; it is not a rival production desktop. SLOPOS would need versioned capability-checked adapters and a genuine non-Linux user-space runtime before anything can run natively.
 
 Future SLOPOS personalization is **Windows XP-class**, not merely dark/light: clean-room **System 7/Platinum Classic**, **Sinty-inspired Modern**, additional declarative styles, independently selectable Dock/taskbar layout profiles, icon packs, accessibility prefs and coherent first-party app controls. PARAMA inherits SLOPOS's licensed symbolic icon manifest and, later, original brand-icon family. Its design rules come from the [SLOPOS Design Bible](https://github.com/palaashatri/rust-slopos/blob/main/docs/CONTRACT.md#52-slopos-design-bible--design-language-principles-tokens-and-review), and it must not fork another theming engine. [Loom](https://github.com/palaashatri/rust-loom) portability remains a separate Rust/Slint/backend challenge.
 
@@ -38,13 +38,13 @@ Every milestone requires repeatable positive/negative VM tests, exact toolchain 
 
 ## Future Linux userspace compatibility and original apps
 
-[Vinix](https://vinix-os.org/) suggests evaluating a **bounded Linux ELF/syscall compatibility personality** after PARAMA has independently proven native Ring 3, capability IPC, ELF/runtime, files and process lifecycle. [VitruvianOS](https://v-os.dev/) suggests treating session supervision, filesystem metadata and multimedia as coherent platform services. Both are **research references**, not code imports or present functionality; BRAHMA remains a capability-oriented independent microkernel. See [AGENTS.md §5.2.1–2](../AGENTS.md#521-vinixvitruvianos-research-compatibility-personalities-services-and-practical-userspace).
+[Vinix](https://vinix-os.org/) suggests evaluating a **bounded Linux ELF/syscall compatibility personality** after PARAMA has independently proven native Ring 3, capability IPC, ELF/runtime, files and process lifecycle. [VitruvianOS](https://v-os.dev/) suggests treating session supervision, filesystem metadata and multimedia as coherent platform services. Both are **research references**, not code imports or present functionality; PARAMA's kernel remains a capability-oriented independent microkernel. See [AGENTS.md §5.2.1–2](../AGENTS.md#521-vinixvitruvianos-research-compatibility-personalities-services-and-practical-userspace).
 
 A future SLOPOS desktop on PARAMA may expose only **owner-authored, license-audited apps** through an optional catalog. Tricycle and texture-auto-upscaler are forks and excluded from first-party branding. JTorch and Benchmarks are also excluded from the first-party **desktop application** catalog because they are library/QA tools, not desktop products; their independent development continues. Every Java, Python, Rust UI or ML app needs a **real PARAMA-specific runtime/graphics/ABI and memory proof**; no app or Linux/Wine binary runs there merely because its Linux version does. Small-device installations must avoid eager heavyweight runtimes and model files.
 
 ## Future Raspberry Pi Zero 2 W efficiency and ARM64 goal
 
-The **Pi Zero 2 W** (ARM Cortex-A53 ×4 at 1 GHz, **512 MB RAM**) is PARAMA's deliberately constrained future hardware reference. Kernel, IPC, driver and compositor architectures should be frugal by design: bounded memory/queues, event-driven idle behavior, prompt native input, safe cancellation, honest low-memory failure and graceful opt-out of heavyweight graphical/AI features. Native SLOPOS on PARAMA would share its Classic/Modern themes while keeping SURYA as compositor.
+The **Pi Zero 2 W** (ARM Cortex-A53 ×4 at 1 GHz, **512 MB RAM**) is PARAMA's deliberately constrained future hardware reference. Kernel, IPC, driver and compositor architectures should be frugal by design: bounded memory/queues, event-driven idle behavior, prompt native input, safe cancellation, honest low-memory failure and graceful opt-out of heavyweight graphical/AI features. Native SLOPOS on PARAMA would share its Classic/Modern themes while keeping PARAMA's compositor.
 
 **This is NOT a supported PARAMA platform today.** PARAMA targets **x86-64 first**, and the Zero 2 W requires a distinct ARMv8-A kernel/boot/interrupt/MMU/peripheral port, actual board drivers and testing—not an x86-64 image or merely recompilation. QEMU ARM virt tests are preparatory, not board proof. See [AGENTS.md §5.3](../AGENTS.md#53-efficiency-first-architecture-and-future-raspberry-pi-zero-2-w--aarch64-port).
 
@@ -93,7 +93,7 @@ use this alternative build command instead (then run the same VM QA command):
 pwsh -File tools/scripts/build-docker.ps1
 ```
 
-The build command compiles `build/brahma.elf`, downloads **Limine v12.9.3**
+The build command compiles `build/kernel.elf`, downloads **Limine v12.9.3**
 from the official release and verifies its SHA-256 before using it, then creates
 `build/parama.iso` (hybrid BIOS/UEFI, tested workflow targets UEFI). Internet is
 necessary the first time unless the exact release archive is already cached.
@@ -137,7 +137,7 @@ freestanding ELF64 `ET_EXEC` for x86-64 with four W^X program
 segments, a high-half entry point and Limine markers. Host-side tests of early
 page allocation, framebuffer writes and ELF structure have passed.
 
-The downloadable source bundle includes the verified `build/brahma.elf` for
+The downloadable source bundle includes the verified `build/kernel.elf` for
 inspection, but **no prepackaged bootable ISO**: the hybrid ISO is assembled
 with the pinned official Limine bootloader using `tools/scripts/build.sh`.
 
@@ -157,7 +157,7 @@ PARAMA/
   AGENTS.md                     single engineering source of truth
   CMakeLists.txt                Clang freestanding kernel build
   toolchain/x86_64-none.cmake   Clang cross-target
-  brahma/                       implemented kernel entry + diagnostics + boot memory
+  kernel/                       implemented kernel entry + diagnostics + boot memory
   boot/limine.conf              boot loader entry
   third_party/limine_min.h      initial minimal protocol ABI, 0BSD
   tools/scripts/build.sh        reproducible ISO build

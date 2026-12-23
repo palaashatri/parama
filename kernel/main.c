@@ -34,25 +34,25 @@ static __attribute__((noreturn)) void stop(void) {
     for (;;) __asm__ volatile ("cli; hlt");
 }
 static __attribute__((noreturn)) void fatal(const char *message) {
-    serial_write("[BRAHMA][FATAL] "); serial_line(message);
+    serial_write("[kernel][FATAL] "); serial_line(message);
     stop();
 }
 void kmain(void) {
     serial_init();
-    serial_line("[BRAHMA] PARAMA OS starting");
+    serial_line("[kernel] PARAMA OS starting");
     if (!LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision))
         fatal("Unsupported Limine base revision");
     if (!memmap_request.response || !hhdm_request.response)
         fatal("Memory map or higher-half direct map missing");
     if (bootloader_request.response && bootloader_request.response->name) {
-        serial_write("[BRAHMA] Loader: ");
+        serial_write("[kernel] Loader: ");
         serial_line(bootloader_request.response->name);
     }
-    serial_write("[BRAHMA] HHDM offset: ");
+    serial_write("[kernel] HHDM offset: ");
     serial_hex64(hhdm_request.response->offset); serial_write("\n");
     if (!boot_allocator_init(&boot_alloc_state, memmap_request.response))
-        fatal("Bhumi boot frame allocator initialization failed");
-    serial_write("[BHUMI] Usable boot frames: ");
+        fatal("Boot frame allocator initialization failed");
+    serial_write("[memory] Usable boot frames: ");
     serial_dec64(boot_alloc_state.free_pages); serial_write("\n");
     uint64_t frame_phys = 0;
     if (!boot_alloc_frame(&boot_alloc_state, &frame_phys)) fatal("No test frame");
@@ -62,26 +62,26 @@ void kmain(void) {
     /* Allocated USABLE pages are mapped through the bootloader HHDM. */
     for (size_t i = 0; i < 4096u / sizeof(uint64_t); ++i) frame[i] = 0;
     frame[0] = UINT64_C(0x504152414d413031); /* PARAMA01 */
-    if (frame[0] != UINT64_C(0x504152414d413031)) fatal("Bhumi memory write/read failed");
+    if (frame[0] != UINT64_C(0x504152414d413031)) fatal("Boot frame write/read failed");
     frame[0] = 0;
-    serial_line("[BHUMI] Boot frame smoke test passed");
+    serial_line("[memory] Boot frame smoke test passed");
     if (framebuffer_request.response && framebuffer_request.response->framebuffer_count > 0) {
         struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
         if (fb) {
             /* Record the mode actually granted: Limine silently falls back if
              * the configured resolution is unavailable. */
-            serial_write("[BRAHMA] Framebuffer: ");
+            serial_write("[kernel] Framebuffer: ");
             serial_dec64(fb->width); serial_write("x");
             serial_dec64(fb->height); serial_write("x");
             serial_dec64(fb->bpp); serial_write(" pitch ");
             serial_dec64(fb->pitch); serial_write("\n");
         }
-        if (boot_display_draw(fb)) serial_line("[BRAHMA] Boot diagnostic framebuffer drawn");
-        else serial_line("[BRAHMA][WARN] Framebuffer mode unsupported; serial-only boot");
+        if (boot_display_draw(fb)) serial_line("[kernel] Boot diagnostic framebuffer drawn");
+        else serial_line("[kernel][WARN] Framebuffer mode unsupported; serial-only boot");
     } else {
-        serial_line("[BRAHMA][WARN] No framebuffer from bootloader");
+        serial_line("[kernel][WARN] No framebuffer from bootloader");
     }
-    serial_line("[BRAHMA] BOOT_OK");
-    /* This is the M1 diagnostic halt. GARUDA, SURYA, and DOOM are NOT running. */
+    serial_line("[kernel] BOOT_OK");
+    /* This is the M1 diagnostic halt. init, the compositor and apps are NOT running. */
     stop();
 }

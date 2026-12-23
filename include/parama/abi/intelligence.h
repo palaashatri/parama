@@ -3,9 +3,9 @@
  * DESIGN CONTRACT ONLY: no running PARAMA assistant, kernel endpoint, Ring 3
  * service, capability policy or model backend exists at M1.
  *
- * This framing is the SERVICE payload carried inside a future VAYU IPC
- * message; it does not replace the VAYU 24-byte transport header. Every
- * message is bounded by VAYU's proposed 4096-byte inline payload limit.
+ * This framing is the SERVICE payload carried inside a future PARAMA IPC
+ * message; it does not replace the 24-byte IPC transport header. Every
+ * message is bounded by the proposed 4096-byte inline payload limit.
  */
 #ifndef PARAMA_ABI_INTELLIGENCE_H
 #define PARAMA_ABI_INTELLIGENCE_H
@@ -49,7 +49,7 @@ _Static_assert(offsetof(struct parama_intelligence_header, payload_bytes) == 16,
 /* Host-level framing validator, NOT authorization.
  * actual_frame_bytes is the byte count received from kernel IPC, not a
  * model-controlled length. Compare without wrap-around. All state-changing
- * actions still require DHARMA capability checks and user policy consent.
+ * actions still require kernel capability checks and user policy consent.
  */
 static inline bool parama_intelligence_header_valid(
     const struct parama_intelligence_header *header,
