@@ -36,6 +36,8 @@ put each fact in one place and link to it.
 bash tools/scripts/build.sh            # x86-64 kernel and ISO
 bash tools/scripts/build.sh arm64      # ARM64 kernel and ISO
 bash tools/scripts/check.sh            # unit tests and binary checks
+bash tools/scripts/test_ui.sh          # toolkit and Start screen tests, on this PC
+bash tools/scripts/preview.sh          # the Start screen in a window, on this PC
 bash tools/scripts/run_qemu_qa.sh --runs 3 --resolution 800x600 --resolution 640x480
 bash tools/scripts/run_qemu_qa.sh --arch arm64 --runs 3 --resolution 800x600 --resolution 640x480
 ```
@@ -50,14 +52,17 @@ kernel/                 shared kernel code
   arch/x86_64, arm64    the only CPU-specific code, behind parama/arch.h
   core/                 console, devicetree, display, memory
 include/parama/abi/     contracts shared between processes
+ui/                     the toolkit: drawing, text, icons, motion
+shells/start/           Start screen, app list, lock screen and wallpapers
 third_party/            outside code and data, each with its licence
 toolchain/              cross-compiler settings, one file per CPU
 tools/scripts, tests    building, packaging and testing
+tools/preview/          runs the Start screen in a window on a PC
 docs/                   the design
 
 Planned: kernel/core/{scheduler,capabilities,ipc}, lib/libparama,
 services/{init,drivers,assets,compositor,app-policy,linux-layer},
-ui, shells/{start,desktop}, apps
+shells/desktop, apps
 ```
 
 Create a planned folder only together with something in it that builds and is
@@ -77,8 +82,8 @@ tested.
 ## Every pull request
 
 1. One subject, as small as it can be while still proving something.
-2. Warnings are errors. Run `check.sh`, and the boot test on both CPUs if the
-   kernel or packaging changed.
+2. Warnings are errors. Run `check.sh`, the boot test on both CPUs if the kernel or
+   packaging changed, and `test_ui.sh` if `ui/` or `shells/` changed.
 3. Add tests for what must fail: bad pointers, malformed input, running out of
    memory, a crash halfway through.
 4. Anything that parses untrusted input gets damaged-input tests under

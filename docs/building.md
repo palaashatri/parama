@@ -72,6 +72,34 @@ The firmware offers no mode below 640x480, so `320x200` is covered only by a uni
 
 CI runs both gates on every pull request with three boots per mode, and ten on `main`.
 
+## See the Start screen on a PC
+
+The Start screen runs in a window on Linux, or inside WSL2 on Windows 11, where the
+window opens on the Windows desktop. It needs two more packages, `libfreetype-dev` and
+`libsdl2-dev`.
+
+```bash
+bash tools/scripts/preview.sh                 # at the PC's own time
+bash tools/scripts/preview.sh --scale 1.5     # larger
+bash tools/scripts/preview.sh --hour 21       # at a chosen time
+```
+
+| Do | With |
+|---|---|
+| Unlock | drag up |
+| App list | drag left, or just type |
+| Move or resize a tile | press and hold it |
+| Back, Start | `Esc`, `Home` |
+| Reduce motion, next hour, next wallpaper, lock | `F2`, `F3`, `F4`, `F5` |
+
+`bash tools/scripts/test_ui.sh` tests it without a window, under AddressSanitizer and
+UndefinedBehaviorSanitizer. The same program can write its scripted tour as raw frames:
+
+```bash
+build/preview/parama-preview --tour 60 | ffmpeg -f rawvideo -pixel_format rgb24 \
+  -video_size 390x844 -framerate 60 -i - -pix_fmt yuv420p tour.mp4
+```
+
 ## Windows and virtual machine rules
 
 - Windows host controls **native** VirtualBox via `VBoxManage.exe`.

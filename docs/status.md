@@ -17,7 +17,7 @@ implemented and host checks pass but hardware acceptance has not been executed;
 | M4 capabilities and IPC | PLAN | interface proposals only | security test matrix, transfer/revoke semantics |
 | M5 ELF user loader and runtime | PLAN | none | independent ELF launched in ring 3 |
 | M6 user-space device services | PLAN | none | framebuffer/input driver task isolation |
-| M7 compositor and Start screen | PLAN | none | `init` supervision, two isolated apps, touch and pointer input |
+| M7 compositor and Start screen | CODE | 2026-12-23: the Start screen runs in a window on a PC only. `test_ui.sh` passes under AddressSanitizer and UndefinedBehaviorSanitizer: 48,000 random grid changes with no tile lost or overlapping, and 24,000 random touches, always with a way back to Start. One 390x844 frame took 1.4 to 2.5 ms on average on a cloud server core and 780x1688 took 5.4 to 12 ms, single-threaded; no phone has been measured | the compositor, `init` supervision, two isolated apps, touch and pointer input, all on PARAMA |
 | M8 asset store | PLAN | none | read-only CONTENT service from application |
 | M9 isolated Doom (optional) | PLAN | none | gameplay with input, WAD, frame changes |
 | M10 crash/recovery | PLAN | none | fault containment and automated recovery |
@@ -71,10 +71,8 @@ the title clipped at the right edge. Both are fixed, with unit tests.
 ## Next
 
 1. Run the VirtualBox boot check on Windows ([building.md](building.md)).
-2. Build the toolkit and the Start screen as a program that runs in a window on a PC
-   ([interface.md](interface.md)). It does not depend on the kernel yet.
-3. M2 on both CPUs: extend `arch.h` for paging and traps first, then frame
+2. M2 on both CPUs: extend `arch.h` for paging and traps first, then frame
    allocation and reclaim, page tables, and fault reporting on x86-64.
 
-The compositor and apps on PARAMA itself wait until isolated programs and messages
+The Start screen already runs on a PC ([interface.md](interface.md)). The compositor and apps on PARAMA itself wait until isolated programs and messages
 (M3 to M5) are real.

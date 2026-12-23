@@ -2,7 +2,10 @@
 
 How PARAMA looks, moves and behaves on a phone and on a monitor.
 
-**Status: PLAN**, until [status.md](status.md) says otherwise.
+**Status:** the toolkit, Start screen, app list, lock screen and wallpapers exist and run
+in a window on a PC ([how to run it](building.md#see-the-start-screen-on-a-pc)). Nothing
+here runs on PARAMA itself yet, no app behind a tile is real, and the desktop shell is
+not started.
 
 ## Look
 
@@ -39,7 +42,8 @@ How PARAMA looks, moves and behaves on a phone and on a monitor.
 
 - Swipe left from Start for every app, in alphabetical order under letter headings.
 - Tap a letter to jump to another. Type to search.
-- Press and hold an app to pin it to Start, see its details or uninstall it.
+- Press and hold an app to pin it to Start. Seeing its details and uninstalling it come
+  with app installation.
 - Android apps are marked as such.
 
 ## Motion
@@ -58,11 +62,13 @@ Motion shows where things come from and go to. It never makes anyone wait.
 
 ## Live wallpaper
 
-- A drawn landscape that follows the time of day, behind Start and the lock screen,
-  shifting slightly as you scroll.
+- Drawn scenes that follow the time of day, behind Start and the lock screen, shifting
+  slightly as you scroll. There are four: hills, a sea, northern lights and a city in
+  the rain.
 - It runs at a low frame rate, and stops when the screen is off, when an app covers
-  it, in battery saver and under reduce motion.
-- Wallpapers are chosen from built-in scenes or a still picture. A downloadable
+  it, in battery saver and under reduce motion. The screen and battery parts wait for a real
+  phone.
+- Wallpapers will be chosen in Settings, from built-in scenes or a still picture. A downloadable
   wallpaper would be an ordinary app with no permissions, drawing to one surface.
 
 ## Phone and desktop

@@ -69,3 +69,15 @@ jobs:
             build/qa/qemu-arm64/summary.txt
             build/arm64/kernel.elf
           if-no-files-found: warn
+  start-screen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the compiler and the two libraries it needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-rt-dev cmake ninja-build pkg-config \
+            libfreetype-dev libsdl2-dev
+      - name: Test the toolkit and Start screen
+        run: bash tools/scripts/test_ui.sh
