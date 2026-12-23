@@ -2,7 +2,7 @@
 """One cold UEFI boot of a PARAMA ISO under QEMU/OVMF, with evidence and checks.
 
 Called by run_qemu_qa.sh once per run. Exit 0 only if every check passes:
-  * COM1 shows the M1 markers in order and no [BRAHMA][FATAL]
+  * COM1 shows the M1 markers in order and no [kernel][FATAL]
   * the kernel reports its framebuffer mode, matching --expect-resolution if given
     (Limine silently falls back when a mode is unavailable, so this fails closed)
   * a screendump was captured (PPM for checking, PNG kept as evidence)
@@ -20,12 +20,12 @@ import tempfile
 import time
 
 MARKERS = [
-    b'[BRAHMA] PARAMA OS starting',
-    b'[BHUMI] Boot frame smoke test passed',
-    b'[BRAHMA] Boot diagnostic framebuffer drawn',
-    b'[BRAHMA] BOOT_OK',
+    b'[kernel] PARAMA OS starting',
+    b'[memory] Boot frame smoke test passed',
+    b'[kernel] Boot diagnostic framebuffer drawn',
+    b'[kernel] BOOT_OK',
 ]
-FB_RE = re.compile(rb'\[BRAHMA\] Framebuffer: (\d+)x(\d+)x(\d+) pitch (\d+)')
+FB_RE = re.compile(rb'\[kernel\] Framebuffer: (\d+)x(\d+)x(\d+) pitch (\d+)')
 
 
 def fail(msg):
@@ -128,7 +128,7 @@ def main():
                                 f'{qemu.stderr.read().decode(errors="replace").strip()}')
                 if os.path.exists(a.log):
                     log = open(a.log, 'rb').read()
-                    if MARKERS[-1] in log or b'[BRAHMA][FATAL]' in log:
+                    if MARKERS[-1] in log or b'[kernel][FATAL]' in log:
                         break
                 time.sleep(0.25)
             # The kernel halts after BOOT_OK, so the framebuffer is final here.
@@ -151,8 +151,8 @@ def main():
         if os.path.exists(png_tmp):
             shutil.move(png_tmp, a.png)
 
-        if b'[BRAHMA][FATAL]' in log:
-            return fail('kernel reported [BRAHMA][FATAL]')
+        if b'[kernel][FATAL]' in log:
+            return fail('kernel reported [kernel][FATAL]')
         pos = 0
         for marker in MARKERS:
             found = log.find(marker, pos)

@@ -1,4 +1,4 @@
-/* Host reference renderer: draws the BRAHMA M1 splash with the exact kernel
+/* Host reference renderer: draws the M1 boot splash with the exact kernel
  * code (boot_display.c) into a WIDTHxHEIGHT XRGB8888 buffer and writes a
  * binary PPM. QA compares this pixel-for-pixel against a VM screendump.
  * Usage: render_splash WIDTH HEIGHT out.ppm */

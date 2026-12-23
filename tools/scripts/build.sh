@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds BRAHMA ELF + checksummed Limine x86-64 UEFI/BIOS hybrid ISO.
+# Builds the kernel ELF + checksummed Limine x86-64 UEFI/BIOS hybrid ISO.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"

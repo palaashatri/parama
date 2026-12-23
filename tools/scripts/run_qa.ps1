@@ -61,14 +61,14 @@ try {
         Start-Sleep -Milliseconds 500
         if (Test-Path -LiteralPath $logFile) {
             $logContent = Get-Content -LiteralPath $logFile -Raw -ErrorAction SilentlyContinue
-            if ($logContent -and $logContent.Contains('[BRAHMA] BOOT_OK') -and
-                $logContent.Contains('[BHUMI] Boot frame smoke test passed') -and
-                $logContent.Contains('[BRAHMA] Boot diagnostic framebuffer drawn') -and
-                -not $logContent.Contains('[BRAHMA][FATAL]')) {
+            if ($logContent -and $logContent.Contains('[kernel] BOOT_OK') -and
+                $logContent.Contains('[memory] Boot frame smoke test passed') -and
+                $logContent.Contains('[kernel] Boot diagnostic framebuffer drawn') -and
+                -not $logContent.Contains('[kernel][FATAL]')) {
                 $serialPass = $true
                 break
             }
-            if ($logContent -and $logContent.Contains('[BRAHMA][FATAL]')) { break }
+            if ($logContent -and $logContent.Contains('[kernel][FATAL]')) { break }
         }
     }
     $clock.Stop()

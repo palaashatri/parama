@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Validate the linked BRAHMA ELF structure (not equivalent to a boot test)."""
+"""Validate the linked kernel ELF structure (not equivalent to a boot test)."""
 import struct
 import sys
 from pathlib import Path
 
-p = Path(sys.argv[1] if len(sys.argv) > 1 else 'build/brahma.elf')
+p = Path(sys.argv[1] if len(sys.argv) > 1 else 'build/kernel.elf')
 data = p.read_bytes()
 assert data[:4] == b'\x7fELF', 'not an ELF'
 assert data[4:6] == b'\x02\x01', 'expected 64-bit little endian'

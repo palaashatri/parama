@@ -1,28 +1,28 @@
 # Future SLOPOS Intelligence integration on PARAMA
 
 **Status: DESIGN ONLY (M1).** This repository does not yet have a functioning
-Ring 3 process, DHARMA capability system or VAYU IPC implementation, so no
+Ring 3 process, capability system or IPC implementation, so no
 desktop AI daemon can execute on PARAMA today. Do not link inference or a
-model runtime into BRAHMA.
+model runtime into the kernel.
 
 The host-compileable `include/parama/abi/intelligence.h` and
 `tools/tests/test_intelligence_abi.c` define and validate a **provisional**
 24-byte, little-endian, versioned service payload envelope. It is carried as
-the body of a future VAYU IPC message; its size including this header is at
+the body of a future IPC message; its size including this header is at
 most 4096 bytes. The header is **not** a capability handle or authentication.
 Do not freeze it as the kernel syscall ABI or infer that a passing host test
 proves end-to-end IPC.
 
 ## Required isolation and service design
 
-1. After M3–M5, GARUDA may supervise a separate unprivileged intelligence
-   service. BRAHMA remains unaware of models, prompts and application
+1. After M3–M5, `init` may supervise a separate unprivileged intelligence
+   service. The kernel remains unaware of models, prompts and application
    semantics. On 512 MiB systems, disable it by default and allow remote
    inference only after explicit opt-in.
 2. The service can **propose**, never directly exercise, an app intent.
    Only a capability-holding app broker may resolve a versioned action schema,
    check the requesting identity and target, request per-action consent when
-   necessary, and invoke the target through DHARMA/VAYU.
+   necessary, and invoke the target through capabilities and IPC.
 3. Query/revoke of permissions, cancellation and bounded result verification
    belong to the broker. UI confirmation is delivered by a trusted surface
    rather than drawing model-provided text as an approval prompt.

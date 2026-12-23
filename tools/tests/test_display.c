@@ -38,7 +38,7 @@ int main(void) {
     const uint32_t white = (240u << 16) | (242u << 8) | 255u;
     const uint32_t gray = (145u << 16) | (155u << 8) | 177u;
     assert_label_rendered(400, 112, 52, 4, "PARAMA OS", white);
-    assert_label_rendered(400, 112, 91, 2, "BRAHMA BOOT", gray);
+    assert_label_rendered(400, 112, 91, 2, "KERNEL BOOT", gray);
     assert_label_rendered(400, 40, 166, 2, "KERNEL ONLINE", white);
 
     /* Smallest supported mode (M1 gate names 320x200): all text drawn, none clipped. */
@@ -46,7 +46,7 @@ int main(void) {
     fb.width = 320; fb.height = 200; fb.pitch = 320 * 4;
     assert(boot_display_draw(&fb));
     assert_label_rendered(320, 112, 52, 3, "PARAMA OS", white);
-    assert_label_rendered(320, 112, 91, 2, "BRAHMA BOOT", gray);
+    assert_label_rendered(320, 112, 91, 2, "KERNEL BOOT", gray);
     assert_label_rendered(320, 40, 166, 2, "KERNEL ONLINE", white);
     for (unsigned y = 0; y < 200; ++y) {
         uint32_t edge = pixels[y * 320 + 319];
@@ -61,6 +61,6 @@ int main(void) {
     fb.pitch = 400 * 4;
     fb.bpp = 24;
     assert(!boot_display_draw(&fb));
-    puts("[UNIT][PASS] BRAHMA framebuffer bounds and rendering");
+    puts("[UNIT][PASS] kernel framebuffer bounds and rendering");
     return 0;
 }

@@ -1,7 +1,7 @@
 #include "parama/display.h"
 #include <stdint.h>
 #include <stddef.h>
-/* Initial kernel-rendered diagnostic splash. This is NOT SURYA or a compositor. */
+/* Initial kernel-rendered diagnostic splash. This is NOT the compositor. */
 static uint32_t channel(uint8_t val, uint8_t bits, uint8_t shift) {
     if (bits == 0 || bits > 8 || shift > 24 || (unsigned)bits + shift > 32) return 0;
     uint32_t scale = (1u << bits) - 1u;
@@ -78,7 +78,7 @@ bool boot_display_draw(struct limine_framebuffer *fb) {
     rect(fb, 54, 68, 26, 26, background);
     /* At scale 4 the title spans x=112..328 and would clip at 320 wide. */
     label(fb, 112, 52, "PARAMA OS", fb->width >= 360 ? 4u : 3u, white);
-    label(fb, 112, 91, "BRAHMA BOOT", 2, gray);
+    label(fb, 112, 91, "KERNEL BOOT", 2, gray);
     rect(fb, 40, 144, fb->width > 80 ? fb->width - 80 : 0, 1, gray);
     label(fb, 40, 166, "KERNEL ONLINE", 2, white);
     return true;

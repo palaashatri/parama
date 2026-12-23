@@ -45,8 +45,8 @@ QA="$ROOT/build/qa/qemu"
 rm -rf -- "$QA"
 mkdir -p "$QA" "$ROOT/build/tests"
 RENDERER="$ROOT/build/tests/render_splash"
-cc -std=c2x -O1 -Wall -Wextra -Werror -I"$ROOT/brahma/include" -I"$ROOT/third_party" \
-    "$ROOT/tools/tests/render_splash.c" "$ROOT/brahma/core/display/boot_display.c" -o "$RENDERER"
+cc -std=c2x -O1 -Wall -Wextra -Werror -I"$ROOT/kernel/include" -I"$ROOT/third_party" \
+    "$ROOT/tools/tests/render_splash.c" "$ROOT/kernel/core/display/boot_display.c" -o "$RENDERER"
 
 # Configuration list: "label|iso|expected-resolution"
 CONFIGS=("default|$ISO|")
@@ -59,7 +59,7 @@ done
 
 {
     echo "PARAMA QEMU/OVMF boot QA ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
-    echo "kernel sha256: $(sha256sum "$ROOT/build/brahma.elf" | cut -d' ' -f1)"
+    echo "kernel sha256: $(sha256sum "$ROOT/build/kernel.elf" | cut -d' ' -f1)"
     echo "iso sha256:    $(sha256sum "$ISO" | cut -d' ' -f1)"
     echo "firmware:      $firmware"
     echo "emulator:      $(qemu-system-x86_64 --version | head -1)"
