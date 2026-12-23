@@ -6,7 +6,9 @@
 void arm64_fault(uint64_t esr, uint64_t far, uint64_t elr, uint64_t slot);
 bool arm64_can_read32(uint64_t address); /* entry.S */
 
-#define READ_SYSREG(name) __extension__({ uint64_t v_; __asm__ volatile ("mrs %0, " #name : "=r"(v_)); v_; })
+static inline uint64_t read_tcr_el1(void) { uint64_t v; __asm__ volatile ("mrs %0, tcr_el1" : "=r"(v)); return v; }
+static inline uint64_t read_mair_el1(void) { uint64_t v; __asm__ volatile ("mrs %0, mair_el1" : "=r"(v)); return v; }
+static inline uint64_t read_current_el(void) { uint64_t v; __asm__ volatile ("mrs %0, CurrentEL" : "=r"(v)); return v; }
 
 /* PL011 registers, as 32-bit word indexes. */
 enum { UART_DR = 0x00 / 4, UART_FR = 0x18 / 4, UART_LCRH = 0x2c / 4, UART_CR = 0x30 / 4, UART_IMSC = 0x38 / 4 };
@@ -17,7 +19,7 @@ static volatile uint32_t *uart; /* null until a console is mapped */
  * is boot-only scaffolding: M2's memory manager replaces it. */
 static bool map_device_page(const arch_boot_info_t *boot, uint64_t phys) {
     if (boot->frames == NULL || (phys & 4095u) != 0 || phys >= (UINT64_C(1) << 48)) return false;
-    uint64_t tcr = READ_SYSREG(tcr_el1);
+    uint64_t tcr = read_tcr_el1();
     if ((tcr & 0x3fu) != 16u || ((tcr >> 14) & 3u) != 0) return false; /* not 4 levels of 4 KiB tables */
     /* The console is optional and startup is not: leave it the frame it needs. */
     if (boot->frames->free_pages < 4 + ARCH_BOOT_FRAMES_RESERVED) return false;
@@ -34,7 +36,7 @@ static bool map_device_page(const arch_boot_info_t *boot, uint64_t phys) {
     /* Page, attribute 7, accessed, privileged read/write, never executable. */
     table[3][(phys >> 12) & 511u] = phys | (UINT64_C(3) << 53) | (1u << 10) | (7u << 2) | 3u;
     /* Attribute 7 = Device-nGnRnE. Limine guarantees only 0 and 1 are used. */
-    uint64_t mair = READ_SYSREG(mair_el1) & ~(UINT64_C(0xff) << 56);
+    uint64_t mair = read_mair_el1() & ~(UINT64_C(0xff) << 56);
     __asm__ volatile ("dsb ishst\n msr mair_el1, %0\n msr ttbr0_el1, %1\n isb\n"
                       "tlbi vmalle1\n dsb ish\n isb" :: "r"(mair), "r"(table_phys[0]) : "memory");
     return true;
@@ -68,7 +70,7 @@ void arch_console_putc(char ch) {
     }
 }
 const char *arch_description(void) {
-    return ((READ_SYSREG(CurrentEL) >> 2) & 3u) == 2 ? "ARM64, EL2" : "ARM64, EL1";
+    return ((read_current_el() >> 2) & 3u) == 2 ? "ARM64, EL2" : "ARM64, EL1";
 }
 void arch_halt(void) {
     __asm__ volatile ("msr daifset, #15");

@@ -57,8 +57,10 @@ boot-data checks, serial messages (COM1 at 115200 8N1 on x86-64, the PL011 port
 named by the device tree on ARM64), LIMINE usable memory-map
 inspection, a monotonic 4 KiB frame allocation smoke test using HHDM, a direct
 framebuffer diagnostic splash, and a deliberate halt. Everything specific to one
-CPU is behind `kernel/include/parama/arch.h`. On ARM64 a CPU fault is caught and
-described; on x86-64 that arrives with the IDT in M2. A
+CPU is behind `kernel/include/parama/arch.h`. On ARM64 a CPU fault is caught, and
+it is described only once the serial console is up, which needs a PL011 directly
+under the device tree root; otherwise the kernel just halts. On x86-64 fault
+handling arrives with the IDT in M2. A
 read-only bootloader-provided memory map is not a persistent allocator state;
 only `LIMINE_MEMMAP_USABLE` regions may be allocated. No interrupts are enabled
 in M1, no Ring 3 process exists, and no bootloader-reclaimable memory is freed.
