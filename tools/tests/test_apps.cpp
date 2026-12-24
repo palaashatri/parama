@@ -113,6 +113,11 @@ void test_settings(ui::Font& f) {
     CHECK(s.has("Photos, off") && s.has("Internet, off") && s.has("Microphone, on") && s.has("Other apps’ files, off"));
     CHECK(!s.has("Camera")); // only what this app may ask for
     const auto grant = policy.open(1, policy::Permission::microphone, "now");
+    s.draw();
+    const ui::Surface unused = s.surface;
+    CHECK(grant && policy.use(*grant, "Monday, 18:21"));
+    s.draw();
+    CHECK(differences(unused, s.surface) > 50); // the screen says when it was last used
     CHECK(s.tap("Microphone, on") && policy.state(1, policy::Permission::microphone) == policy::Answer::refused);
     CHECK(grant && !policy.use(*grant, "later")); // it stops straight away
     CHECK(s.tap("Internet, off") && policy.state(1, policy::Permission::internet) == policy::Answer::allowed);

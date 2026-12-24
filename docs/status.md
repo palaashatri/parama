@@ -106,7 +106,7 @@ process.
 |---|---|---|
 | Apps start with no access; a change takes effect at once | CODE, as a model | `policy-test`; the app access screens |
 | A picker grants only the chosen photos | CODE, as a model | `policy-test`; no real picker service |
-| The permissions page shows the last use | CODE | `apps-test`; uses are sample data |
+| The permissions page shows the last use | CODE | `policy-test` records it, `apps-test` sees the page change; uses are sample data |
 | PIN pad in random order; wrong guesses are delayed | CODE | `policy-test`, `test_pin`. The delay is forgotten on restart: it needs stored state and a secure clock |
 | A locked phone shows nothing on either screen | CODE | `test_lock_and_apps`, desktop `test_locked` |
 | Warnings stop the build | CODE | `check_hardening.py` compiles a warning and expects failure |
