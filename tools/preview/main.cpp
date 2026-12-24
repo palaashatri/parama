@@ -8,7 +8,9 @@
 #include <ctime>
 #include <memory>
 #include <string>
+#include <vector>
 #include "sample.hpp"
+#include "tape_speaker.hpp"
 using namespace parama;
 using namespace parama::start;
 namespace {
@@ -22,6 +24,32 @@ std::vector<std::uint8_t> read_file(const char* path) {
     }
     return bytes;
 }
+// The machine's own sound output, when it has one.
+class SdlSpeaker final : public apps::Speaker {
+public:
+    SdlSpeaker() {
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return;
+        SDL_AudioSpec want{};
+        want.freq = kRate;
+        want.format = AUDIO_S16SYS;
+        want.channels = 2;
+        want.samples = 1024;
+        device_ = SDL_OpenAudioDevice(nullptr, 0, &want, nullptr, 0);
+        if (device_) SDL_PauseAudioDevice(device_, 0);
+    }
+    ~SdlSpeaker() {
+        if (device_) SDL_CloseAudioDevice(device_);
+        SDL_Quit();
+    }
+    SdlSpeaker(const SdlSpeaker&) = delete;
+    SdlSpeaker& operator=(const SdlSpeaker&) = delete;
+    bool open() const { return device_ != 0; }
+    std::size_t queued() const override { return SDL_GetQueuedAudioSize(device_) / 4; }
+    void queue(std::span<const std::int16_t> samples) override { SDL_QueueAudio(device_, samples.data(), static_cast<Uint32>(samples.size_bytes())); }
+    void clear() override { SDL_ClearQueuedAudio(device_); }
+private:
+    SDL_AudioDeviceID device_ = 0;
+};
 void set_clock(Shell& s, float hour, const char* date) {
     char text[8];
     const int minutes = static_cast<int>(hour * 60) % (24 * 60);
@@ -35,7 +63,7 @@ bool write_frame(const ui::Surface& frame, std::vector<std::uint8_t>& out) {
     return std::fwrite(out.data(), 1, out.size(), stdout) == out.size();
 }
 // The phone: a walk through every screen, tapping things by their names.
-int phone_tour(Shell& s, float scale, int rate) {
+int phone_tour(Shell& s, preview::Sample& sample, preview::TapeSpeaker& speaker, float scale, int rate) {
     ui::Surface frame;
     std::vector<std::uint8_t> out;
     float now = 0, hour = 18.35f;
@@ -43,6 +71,8 @@ int phone_tour(Shell& s, float scale, int rate) {
     const float step = 1.0f / static_cast<float>(rate);
     auto run = [&](float seconds) {
         for (const float end = now + seconds; now < end && ok; now += step) {
+            sample.advance(step);
+            speaker.play(step);
             s.advance(step);
             s.draw(frame, scale);
             ok = write_frame(frame, out);
@@ -122,6 +152,59 @@ int phone_tour(Shell& s, float scale, int rate) {
     run(0.5f);
     s.home();
     run(1.0f);
+    // Messages: read, answer, and hear back. Up from the bottom is Start.
+    auto home_swipe = [&] { swipe({195, 838}, {200, 560}); };
+    auto find_app = [&](std::string_view name) {
+        press("All apps");
+        s.type(name);
+        run(0.6f);
+        press(name);
+    };
+    press("Messages");
+    press("Meera");
+    press("Message field");
+    for (const char* c : {"o", "n", " ", "m", "y", " ", "w", "a", "y"}) { s.type(c); run(0.1f); }
+    press("Send");
+    run(preview::PracticeLine::kReplies + 0.5f);
+    home_swipe();
+    // A call.
+    sample.line().ring("555-0101");
+    run(2.0f);
+    press("Answer");
+    run(2.5f);
+    press("End call");
+    home_swipe();
+    press("Calendar");
+    press("24 December");
+    press("Coming up");
+    home_swipe();
+    // Music plays on with the screen off.
+    find_app("Music");
+    press("Morning scales");
+    run(2.0f);
+    press("Now playing");
+    run(2.0f);
+    for (int i = 0; i < 4; ++i) { s.volume(-1); run(0.25f); }
+    for (int i = 0; i < 4; ++i) { s.volume(1); run(0.25f); }
+    home_swipe();
+    s.power();
+    run(2.5f);
+    s.power();
+    run(0.5f);
+    swipe({200, 720}, {205, 200});
+    find_app("Music");
+    press("Pause");
+    home_swipe();
+    find_app("Videos");
+    press("Sunrise");
+    run(4.0f);
+    home_swipe();
+    find_app("Camera");
+    run(1.0f);
+    press("Take a photo");
+    press("Photos");
+    run(1.0f);
+    home_swipe();
     s.session().crash(preview::kNotes); // a stopped app, and opening it again
     run(2.0f);
     press("Notes, stopped");
@@ -215,11 +298,17 @@ struct Boards {
     float scale;
     bool ok = true;
     struct Phone {
+        preview::TapeSpeaker speaker;
         preview::Sample sample;
         Shell shell;
         explicit Phone(ui::Font& f) : shell(f, preview::sample_apps(), kWidth, kHeight) {
             preview::sample_layout(shell);
-            sample.install(shell.session());
+            sample.install(shell.session(), &speaker);
+        }
+        // Drawing as time passes, for what only runs while it is seen.
+        void watch(float seconds) {
+            ui::Surface unused;
+            for (float t = 0; t < seconds; t += 1.0f / 30) { speaker.play(1.0f / 30); shell.advance(1.0f / 30); shell.draw(unused, 1); }
         }
         void wait(float seconds) { for (float t = 0; t < seconds; t += 1.0f / 60) shell.advance(1.0f / 60); }
         void tap(const char* name) {
@@ -288,10 +377,18 @@ struct Boards {
         shot("Clock", [](Phone& p) { p.unlock(); p.find("Clock"); });
         shot("Calculator", [](Phone& p) { p.unlock(); p.tap("Calculator"); });
         shot("Photos", [](Phone& p) { p.unlock(); p.tap("Photos"); });
+        shot("Messages", [](Phone& p) { p.unlock(); p.tap("Messages"); });
+        shot("Conversation", [](Phone& p) { p.unlock(); p.tap("Messages"); p.tap("Meera"); p.tap("Message field"); p.shell.type("on my way"); });
+        shot("Phone", [](Phone& p) { p.unlock(); p.tap("Phone"); });
+        shot("Call", [](Phone& p) { p.unlock(); p.sample.line().ring("555-0101"); p.wait(1.5f); });
+        shot("Calendar", [](Phone& p) { p.unlock(); p.tap("Calendar"); p.tap("24 December"); });
+        shot("Music", [](Phone& p) { p.unlock(); p.find("Music"); p.tap("Morning scales"); p.watch(3); p.tap("Now playing"); });
+        shot("Videos", [](Phone& p) { p.unlock(); p.find("Videos"); p.shell.session().program(preview::kVideos)->show("Sunrise"); p.watch(2); });
+        shot("Camera", [](Phone& p) { p.unlock(); p.find("Camera"); p.watch(2); });
         return ok ? 0 : 1;
     }
 };
-int window(ui::Font& font, Shell& s, float scale, float fixed_hour) {
+int window(ui::Font& font, Shell& s, preview::Sample& sample, float scale, float fixed_hour) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { std::fprintf(stderr, "No display: %s\n", SDL_GetError()); return 1; }
     SDL_Window* win = SDL_CreateWindow("PARAMA", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, static_cast<int>(kWidth * scale), static_cast<int>(kHeight * scale), 0);
     SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : nullptr;
@@ -320,6 +417,9 @@ int window(ui::Font& font, Shell& s, float scale, float fixed_hour) {
         const std::tm* local = std::localtime(&t);
         char date[40];
         std::strftime(date, sizeof date, "%A, %d %B", local);
+        s.device().year = local->tm_year + 1900;
+        s.device().month = local->tm_mon + 1;
+        s.device().day = local->tm_mday;
         set_clock(s, fixed_hour >= 0 ? fixed_hour : static_cast<float>(local->tm_hour) + static_cast<float>(local->tm_min) / 60 + 0.001f, date);
         SDL_Event e;
         const float wait = wide ? desk->next_frame_in() : s.next_frame_in();
@@ -351,6 +451,8 @@ int window(ui::Font& font, Shell& s, float scale, float fixed_hour) {
                 else if (k == SDLK_F6 && !wide) s.open_panel();
                 else if (k == SDLK_F7 && !wide) s.open_switcher();
                 else if (k == SDLK_F9) s.session().crash(preview::kNotes);
+                else if (k == SDLK_F10) sample.line().ring("555-0101");
+                else if (k == SDLK_F11) sample.line().deliver("555-0102", "Are you there?");
                 else if (k == SDLK_F8) {
                     send([](auto& to) { to.pointer_cancel(); });
                     wide = !wide;
@@ -373,14 +475,14 @@ int window(ui::Font& font, Shell& s, float scale, float fixed_hour) {
         const auto now = std::chrono::steady_clock::now();
         const float passed = std::chrono::duration<float>(now - last).count();
         last = now;
+        sample.advance(passed);
         if (wide) { desk->advance(passed); desk->draw(frame, scale); }
         else { s.advance(passed); s.draw(frame, scale); }
         SDL_UpdateTexture(tex, nullptr, frame.pixels().data(), frame.width() * 4);
         SDL_RenderCopy(ren, tex, nullptr, nullptr);
         SDL_RenderPresent(ren);
     }
-    SDL_Quit();
-    return 0;
+    return 0; // the speaker shuts SDL down
 }
 } // namespace
 int main(int argc, char** argv) {
@@ -390,6 +492,8 @@ int main(int argc, char** argv) {
     const char* boards = nullptr;
     bool monitor = false;
     std::string pin;
+    const char* audio = nullptr;
+    std::vector<std::string> music, videos;
     for (int i = 1; i < argc; ++i) {
         const auto value = [&] { return i + 1 < argc ? argv[++i] : ""; };
         if (std::strcmp(argv[i], "--scale") == 0) scale = std::clamp(static_cast<float>(std::atof(value())), 0.5f, 4.0f);
@@ -397,12 +501,16 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--hour") == 0) hour = std::clamp(static_cast<float>(std::atof(value())), 0.0f, 23.99f);
         else if (std::strcmp(argv[i], "--boards") == 0) boards = value();
         else if (std::strcmp(argv[i], "--pin") == 0) pin = value();
+        else if (std::strcmp(argv[i], "--audio") == 0) audio = value();
+        else if (std::strcmp(argv[i], "--music") == 0) music.emplace_back(value());
+        else if (std::strcmp(argv[i], "--video") == 0) videos.emplace_back(value());
         else if (std::strcmp(argv[i], "--tour") == 0) rate = std::clamp(std::atoi(value()), 1, 240);
         else if (std::strcmp(argv[i], "--desktop-tour") == 0) { rate = std::clamp(std::atoi(value()), 1, 240); monitor = true; }
         else {
             std::fprintf(stderr, "Usage: %s [--scale N] [--hour 0-24] [--font FILE] [--pin DIGITS] [--tour FRAMES_PER_SECOND] [--desktop-tour FRAMES_PER_SECOND] [--boards FOLDER]\n"
+                                 "       [--music FILE.wav] [--video FILE.y4m] (each may be given again) [--audio FILE.raw] (with --tour: what was heard)\n"
                                  "Mouse: tap, drag, hold. Type to search. Arrows and Enter: move and choose. Esc: back. Home: Start.\n"
-                                 "F2: reduce motion. F3: next hour. F4: next wallpaper. F5: power. Page Up/Down: volume. F6: quick panel. F7: open apps. F8: phone or monitor. F9: stop Notes.\n", argv[0]);
+                                 "F2: reduce motion. F3: next hour. F4: next wallpaper. F5: power. Page Up/Down: volume. F6: quick panel. F7: open apps. F8: phone or monitor. F9: stop Notes. F10: a call comes in. F11: a text comes in.\n", argv[0]);
             return 2;
         }
     }
@@ -411,12 +519,32 @@ int main(int argc, char** argv) {
     if (!font) { std::fprintf(stderr, "Could not read the font %s; run this from the repository\n", font_path); return 1; }
     if (boards) return Boards{*font, boards, scale}.all();
     if (monitor) return desktop_tour(*font, scale, rate);
+    preview::TapeSpeaker tape;
+    tape.keep = audio != nullptr;
+    std::unique_ptr<SdlSpeaker> speaker;
+    if (rate == 0) speaker = std::make_unique<SdlSpeaker>();
+    apps::Speaker* output = rate > 0 ? static_cast<apps::Speaker*>(&tape) : speaker->open() ? speaker.get() : nullptr;
     preview::Sample sample; // the programs outlive the session
     Shell shell(*font, preview::sample_apps(), kWidth, kHeight);
     preview::sample_layout(shell);
-    sample.install(shell.session());
+    sample.install(shell.session(), output);
+    const auto title = [](const std::string& path) {
+        const std::string name = path.substr(path.find_last_of('/') + 1);
+        return name.substr(0, name.find_last_of('.'));
+    };
+    for (const std::string& path : music)
+        if (!sample.music().add(title(path), "", read_file(path.c_str()))) { std::fprintf(stderr, "Not a WAV file Music can play: %s\n", path.c_str()); return 2; }
+    for (const std::string& path : videos)
+        if (!sample.videos().add(title(path), read_file(path.c_str()))) { std::fprintf(stderr, "Not a Y4M file Videos can play: %s\n", path.c_str()); return 2; }
     // The preview's PIN is only for trying the lock screen.
     policy::Guard guard([pin](std::string_view typed) { return typed == pin; });
     if (!pin.empty()) shell.set_guard(&guard, static_cast<std::uint32_t>(std::time(nullptr)));
-    return rate > 0 ? phone_tour(shell, scale, rate) : window(*font, shell, scale, hour);
+    if (rate == 0) return window(*font, shell, sample, scale, hour);
+    const int result = phone_tour(shell, sample, tape, scale, rate);
+    if (audio) {
+        std::FILE* f = std::fopen(audio, "wb");
+        const bool written = f && std::fwrite(tape.tape().data(), 2, tape.tape().size(), f) == tape.tape().size();
+        if (!f || std::fclose(f) != 0 || !written) return 1;
+    }
+    return result;
 }

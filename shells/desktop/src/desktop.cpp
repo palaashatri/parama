@@ -616,9 +616,11 @@ bool Desktop::moving() const {
     return false;
 }
 float Desktop::next_frame_in() const {
-    if (session_.locked) return std::numeric_limits<float>::infinity(); // the phone says when it opens
+    constexpr float never = std::numeric_limits<float>::infinity();
+    const float fed = session_.device.sounding ? 0.05f : never; // sound is kept coming, seen or not
+    if (session_.locked) return fed; // the phone says when it opens
     if (moving()) return 0;
-    float soonest = std::numeric_limits<float>::infinity();
+    float soonest = fed;
     for (const auto& w : windows_)
         if (const Page* page = w->minimised ? nullptr : session_.program(w->app)) soonest = std::min(soonest, page->next_change());
     if (menu() && !session_.device.reduce_motion) soonest = std::min(soonest, std::max(1.0f / 60, turned_ + kTurnEvery - now_));

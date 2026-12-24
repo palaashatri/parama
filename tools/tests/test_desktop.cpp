@@ -5,6 +5,7 @@
 #include <random>
 #include "check.hpp"
 #include "sample.hpp"
+#include "tape_speaker.hpp"
 using namespace parama;
 using namespace parama::ui;
 using namespace parama::desktop;
@@ -122,6 +123,34 @@ void test_locked(Font& f) {
     CHECK(pixel(shut, 92, 42) != 0xff6d45e6u && !desk.moving() && std::isinf(desk.next_frame_in()));
     phone.key(start::Key::enter); phone.type("2580\n"); wait();
     CHECK((desk.windows() == std::vector<int>{kNotes}) && sample.notes().body() == written);
+}
+// Sound is kept coming with its window out of sight, and ends with its window.
+void test_sound(Font& f) {
+    preview::TapeSpeaker speaker;
+    preview::Sample sample;
+    start::Session session(preview::sample_apps());
+    sample.install(session, &speaker);
+    Desktop desk(f, session, kWidth, kHeight);
+    preview::sample_desktop(desk);
+    auto wait = [&](float seconds) { for (float t = 0; t < seconds; t += kFrame) { speaker.play(kFrame); desk.advance(kFrame); } };
+    desk.open(preview::kMusic);
+    wait(1);
+    sample.music().play(0);
+    wait(0.2f);
+    CHECK(desk.next_frame_in() <= 0.05f);
+    desk.minimise(preview::kMusic);
+    wait(1);
+    const std::size_t heard = speaker.heard();
+    CHECK(desk.next_frame_in() <= 0.05f);
+    session.locked = true;
+    wait(0.5f);
+    CHECK(desk.next_frame_in() <= 0.05f && speaker.heard() > heard);
+    session.locked = false;
+    desk.open(preview::kMusic);
+    wait(0.5f);
+    desk.close(preview::kMusic);
+    wait(0.5f);
+    CHECK(!sample.music().playing() && speaker.queued() == 0 && !session.device.sounding);
 }
 void test_back_to_phone(Font& f) {
     preview::Sample sample;
@@ -377,6 +406,7 @@ int main(int argc, char** argv) {
     test_board(*font);
     test_one_instance(*font);
     test_locked(*font);
+    test_sound(*font);
     test_back_to_phone(*font);
     test_windows(*font);
     test_content(*font);

@@ -7,6 +7,7 @@
 #include <random>
 #include <set>
 #include "sample.hpp"
+#include "tape_speaker.hpp"
 using namespace parama;
 using namespace parama::start;
 using ui::Rect;
@@ -90,6 +91,7 @@ void test_canvas(ui::Font& font) {
 
 // ---------------------------------------------------------------- shell
 struct Phone {
+    preview::TapeSpeaker speaker;
     preview::Sample sample; // the programs outlive the shell's session
     Shell shell;
     ui::Surface frame;
@@ -99,9 +101,11 @@ struct Phone {
         shell.pin(preview::kClock, Size::wide);
         shell.pin(preview::kHabits, Size::medium);
         shell.pin(preview::kCamera, Size::medium);
-        sample.install(shell.session());
+        sample.install(shell.session(), &speaker);
     }
-    void wait(float seconds) { for (float t = 0; t < seconds; t += kFrame) shell.advance(kFrame); }
+    void wait(float seconds) {
+        for (float t = 0; t < seconds; t += kFrame) { sample.advance(kFrame); speaker.play(kFrame); shell.advance(kFrame); }
+    }
     void tap(Vec2 p) { shell.pointer_down(p); wait(0.05f); shell.pointer_up(); wait(1.2f); }
     void drag(Vec2 a, Vec2 b, float seconds = 0.2f, float hold = 0) {
         shell.pointer_down(a);
@@ -331,11 +335,11 @@ void test_monkey(ui::Font& f, int steps) {
             case 14: if (random() % 6 == 0) p.shell.lock(); if (random() % 9 == 0) p.shell.power(); if (random() % 5 == 0) p.shell.volume(random() % 2 ? 1 : -1); if (random() % 9 == 0) p.shell.device().nav_buttons = random() % 2 == 0; p.shell.set_scene(static_cast<Scene>(random() % kScenes)); break;
             default:
                 switch (random() % 24) {
-                case 0: case 1: case 2: case 3: p.shell.pin(static_cast<int>(random() % 14), static_cast<Size>(random() % 4)); break;
+                case 0: case 1: case 2: case 3: p.shell.pin(static_cast<int>(random() % 16), static_cast<Size>(random() % 4)); break;
                 case 4: p.shell.open_panel(); break;
                 case 5: p.shell.open_switcher(); break;
-                case 6: p.shell.session().crash(static_cast<int>(random() % 14)); break;
-                case 7: if (random() % 8 == 0) p.shell.session().uninstall(static_cast<int>(random() % 14)); break;
+                case 6: p.shell.session().crash(static_cast<int>(random() % 16)); break;
+                case 7: if (random() % 8 == 0) p.shell.session().uninstall(static_cast<int>(random() % 16)); break;
                 case 8: p.shell.device().text_scale = random() % 2 ? 1.3f : 1.0f; break;
                 case 9: case 10: case 11: case 12: p.shell.key(static_cast<Key>(random() % 5)); break;
                 default: { // a tap on something that is there
@@ -472,7 +476,7 @@ void test_drawer_order(ui::Font& f) {
     auto rows = drawer(p);
     CHECK(rows.size() > 3 && rows[0] == "Letters, B" && rows[1] == "Browser"); // grouped under letters
     const auto by_name = apps_only(rows);
-    CHECK(by_name.size() == 12 && std::ranges::is_sorted(by_name));
+    CHECK(by_name.size() == 14 && std::ranges::is_sorted(by_name));
     p.shell.back(); p.wait(1);
 
     open_from_drawer(p, "Notes");
@@ -483,7 +487,7 @@ void test_drawer_order(ui::Font& f) {
     rows = drawer(p);
     CHECK(rows.size() > 4 && rows[0] == "Recent" && rows[1] == "Settings" && rows[2] == "Notes" && rows[3] == "Not opened yet");
     auto apps = apps_only(rows);
-    CHECK(apps.size() == 12 && std::is_sorted(apps.begin() + 2, apps.end()));
+    CHECK(apps.size() == 14 && std::is_sorted(apps.begin() + 2, apps.end()));
     CHECK(p.find("Sort by recent, selected").w > 0 && p.find("Sort by name, selected").w == 0);
     p.tap(p.find("Sort by use").centre());
     rows = drawer(p);
@@ -804,6 +808,88 @@ void test_text_size(ui::Font& f) {
     CHECK(at(p.find("Phone"), 14, 42, 176, 176)); // text grows, tiles do not move
 }
 // ---------------------------------------------------------------- wallpaper
+// The apps reach the rest of the phone: tiles, notices, Photos and the speaker.
+void test_new_apps(ui::Font& f) {
+    using preview::kPhone, preview::kMessages, preview::kCalendar, preview::kCamera, preview::kPhotos, preview::kMusic, preview::kVideos;
+    Phone p(f);
+    auto& s = p.shell.session();
+    const auto open = [&](int id) { s.ask_to_open(id); p.wait(1.2f); };
+    const auto press = [&](std::string_view name) {
+        const Rect r = p.find(name);
+        if (r.w <= 0) { std::printf("  nothing called %.*s\n", static_cast<int>(name.size()), name.data()); return false; }
+        p.tap(r.centre());
+        return true;
+    };
+    for (const int id : {kPhone, kMessages, kCalendar, kCamera, kMusic, kVideos}) CHECK(s.program(id) != nullptr);
+    p.unlock();
+    // A text arrives: the tile and a notice say so, and reading it clears the count.
+    const std::size_t notices = s.notices().size();
+    CHECK(s.app(kMessages)->count == 2);
+    p.sample.line().deliver("555-0103", "Call me when you can");
+    p.wait(0.5f);
+    CHECK(s.notices().size() == notices + 1 && s.notices().front().title == "Dad");
+    CHECK(s.app(kMessages)->count == 3 && s.app(kMessages)->faces.front().title == "Dad");
+    open(kMessages);
+    CHECK(press("Dad, 1 new") && s.app(kMessages)->count == 2);
+    // A call rings while the phone is in use: Phone comes to the front.
+    p.shell.home();
+    p.wait(1);
+    p.sample.line().ring("555-0101");
+    p.wait(1.5f);
+    CHECK(s.running().front() == kPhone && p.shell.view() == View::app && p.find("Answer").w > 0);
+    CHECK(s.notices().front().title == "Incoming call" && press("Decline"));
+    CHECK(p.sample.line().call() == parama::apps::Line::Call::none && s.app(kPhone)->count == 1);
+    // While locked it stays locked, and the missed call is counted.
+    p.shell.lock();
+    p.wait(1);
+    p.sample.line().ring("555-0101");
+    p.wait(1);
+    CHECK(p.shell.view() == View::lock && s.notices().front().title == "Incoming call");
+    p.wait(preview::PracticeLine::kGivesUp + 1);
+    CHECK(s.notices().front().title == "Missed call" && s.notices().front().body == "Meera" && s.app(kPhone)->count == 2);
+    p.unlock();
+    open(kPhone);
+    CHECK(press("Recent"));
+    p.draw(); // the calls are looked at
+    p.wait(0.1f);
+    CHECK(s.app(kPhone)->count == 0);
+    // The calendar tile follows the calendar.
+    CHECK(s.app(kCalendar)->faces.front().title == "Standup call");
+    CHECK(p.sample.calendar().add({2026, 12, 23}, 23 * 60 + 30, "Water the plants"));
+    p.wait(0.2f);
+    CHECK(s.app(kCalendar)->faces.front().title == "Water the plants");
+    // A picture taken is in Photos.
+    const std::size_t photos = p.sample.photos().count();
+    open(kCamera);
+    CHECK(press("Take a photo") && p.sample.photos().count() == photos + 1);
+    CHECK(press("Photos") && s.running().front() == kPhotos);
+    // Music goes on with the screen off, and closing or removing the app stops it.
+    open(kMusic);
+    CHECK(press(p.sample.music().contents().front()) && p.sample.music().playing() && p.shell.device().sounding);
+    p.shell.power();
+    CHECK(p.shell.next_frame_in() <= 0.05f);
+    const std::size_t heard = p.speaker.heard();
+    p.wait(1);
+    CHECK(p.speaker.heard() > heard + 22050);
+    p.shell.power();
+    p.unlock();
+    s.stop(kMusic);
+    p.wait(0.2f);
+    CHECK(!p.sample.music().playing() && !p.shell.device().sounding && p.speaker.queued() == 0);
+    open(kVideos);
+    CHECK(p.find("Sunrise").w > 0);
+    p.press(p.find("Sunrise").centre()); // no waiting: it pauses if it is never drawn
+    for (int i = 0; i < 60; ++i) { p.wait(kFrame); p.draw(); }
+    CHECK(p.sample.videos().playing() && p.sample.videos().frame() >= 8);
+    p.shell.home();
+    p.wait(2);
+    CHECK(!p.sample.videos().playing()); // nobody is watching
+    open(kMusic);
+    CHECK(press(p.sample.music().contents().front()) && p.shell.device().sounding);
+    s.uninstall(kMusic);
+    p.wait(0.5f);
+    CHECK(!p.shell.device().sounding && p.speaker.queued() == 0 && !s.app(kMusic));
+}
 void test_wallpaper(ui::Font& f) {
     Phone p(f);
     p.shell.set_reduce_motion(true);
@@ -916,6 +1002,7 @@ int main(int argc, char** argv) {
     test_tilt(*font);
     test_gestures(*font);
     test_side_buttons(*font);
+    test_new_apps(*font);
     test_wallpaper(*font);
     test_monkey(*font, argc > 2 ? std::atoi(argv[2]) : 4000);
     if (failures == 0) std::printf("PASS  Start screen\n");

@@ -167,6 +167,7 @@ void Session::stop(int id) {
     close(id);
 }
 void Session::uninstall(int id) {
+    stop(id); // what it was doing ends with it
     std::erase_if(apps_, [id](const App& a) { return a.id == id; });
     std::erase(running_, id);
     std::erase_if(notices_, [id](const Notice& n) { return n.app == id; });

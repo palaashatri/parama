@@ -22,6 +22,10 @@ void Phone::record(std::string number, Kind kind, std::string time) {
     if (number.size() > kMaxNumber) number.resize(kMaxNumber);
     log_.insert(log_.begin(), Entry{std::move(number), kind, std::move(time)});
     if (log_.size() > kMaxLog) log_.resize(kMaxLog);
+    if (kind == Kind::missed && unseen_ < static_cast<int>(kMaxLog)) {
+        ++unseen_;
+        if (changed) changed();
+    }
 }
 void Phone::type(std::string_view text) {
     for (const char c : text) if (dials(c) && dialled_.size() < kMaxNumber) dialled_ += c;
@@ -139,6 +143,10 @@ void Phone::build(Frame& f, Rect area) {
     if (page() == 0) {
         if (line_) dial_pad(f, rest);
     } else if (page() == 1) {
+        if (f.drawing() && unseen_ > 0) {
+            unseen_ = 0;
+            if (changed) changed();
+        }
         Frame body = scrolled(f, rest, 8 + row * static_cast<float>(log_.size()));
         float at = rest.y + 4;
         for (const Entry& e : log_) {

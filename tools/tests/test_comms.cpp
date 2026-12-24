@@ -60,8 +60,20 @@ void test_phone(ui::Font& f) {
     r.line.ring("555-0103");
     r.run(r.phone, s, preview::PracticeLine::kGivesUp + 1);
     CHECK(missed == "Dad" && r.phone.log() == 3 && rung == 2);
+    int looked = 0;
+    r.phone.changed = [&] { ++looked; };
+    CHECK(r.phone.unseen() == 1);
+    CHECK(s.tap("Recent"));
+    s.draw(); // looked at
+    CHECK(r.phone.unseen() == 0 && looked == 1);
+    CHECK(r.phone.back());
+    s.wait(1);
+    r.phone.record("555-0102", Phone::Kind::missed, "1:00");
+    CHECK(r.phone.unseen() == 1 && looked == 2 && r.phone.log() == 4);
 
     CHECK(s.tap("Recent") && s.has("Dad, missed"));
+    s.draw();
+    CHECK(r.phone.unseen() == 0);
     CHECK(s.tap("Contacts") && s.tap("Arjun") && r.line.call() == Line::Call::calling);
     r.line.hang_up();
     r.run(r.phone, s, 0.2f);

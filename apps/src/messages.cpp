@@ -180,10 +180,15 @@ void Messages::conversation(Frame& f, Rect area) {
     const float scale = f.device().text_scale;
     f.paragraph(who(t->number), area.x + 20, area.y + 30, area.w - 40, 1, 30, {26, Weight::light, kWhite});
     const std::string under(line_ ? line_->warning() : "No phone line: messages cannot be sent.");
-    f.paragraph(under, area.x + 20, area.y + 52, area.w - 40, 1, 20, {14, Weight::regular, kGrey});
-    f.spot(under, {area.x + 20, area.y + 38, area.w - 40, 20});
+    // In full, over as many lines as it needs: it says who can and cannot be reached.
+    float below = area.y + 52;
+    for (const std::string& part : f.wrap(under, area.w - 40, 3, {14, Weight::regular, kGrey})) {
+        f.text(part, area.x + 20, below, {14, Weight::regular, kGrey});
+        below += 18 * f.device().text_scale;
+    }
+    f.spot(under, {area.x + 20, area.y + 38, area.w - 40, below - area.y - 48});
     const float keys = typing_ ? Keyboard::kHeight : 0, field_y = area.bottom() - keys - (line_ ? 52 : 0);
-    const Rect view{area.x, area.y + 62, area.w, std::max(0.0f, field_y - area.y - 66)};
+    const Rect view{area.x, below - 6, area.w, std::max(0.0f, field_y - below + 2)};
     // Wrapping is kept, so a long conversation does not cost it every frame.
     const float wide = area.w * 0.74f - 24, line = 23 * scale;
     const TextStyle words{17, Weight::regular, kWhite};

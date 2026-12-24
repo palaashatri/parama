@@ -17,8 +17,11 @@ public:
     Phone(Line* line, const Contacts& contacts, policy::Policy& policy, int app) : line_(line), contacts_(contacts), policy_(policy), app_(app) {}
     std::function<void(const std::string& who)> missed; // for a notice and the tile
     std::function<void()> ring;                         // asks to be brought forward
+    std::function<void()> changed;                      // the missed count has changed
+    int unseen() const { return unseen_; }              // missed calls not yet looked at
     void record(std::string number, Kind kind, std::string time); // history
     const std::string& dialled() const { return dialled_; }
+    std::string caller() const { return who(other_); } // of the call in progress or last made
     std::size_t log() const { return log_.size(); }
     void type(std::string_view text) override;
     void backspace() override;
@@ -48,6 +51,7 @@ private:
     Line::Call state_ = Line::Call::none;
     bool answered_ = false, incoming_ = false, declined_ = false;
     float lasted_ = 0;
+    int unseen_ = 0;
 };
 
 class Messages : public ui::Page {
