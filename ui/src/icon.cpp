@@ -1,6 +1,5 @@
 #include "parama/ui/icon.hpp"
-#include <cstdlib>
-#include <string>
+#include "parama/ui/path.hpp"
 namespace parama::ui {
 namespace {
 struct Shape {
@@ -29,47 +28,25 @@ Shape shape(Icon icon) {
     case Icon::unpin: return {"M12 12l24 24M36 12L12 36", {}};
     case Icon::pin: return {"M24 9v30M9 24h30", {}};
     case Icon::warning: return {"M24 7l18 33H6zM24 19v10M24 34v1", {}};
+    case Icon::wifi: return {"M5 19c11-10 27-10 38 0M12 27c7-6 17-6 24 0M19 34c3-3 7-3 10 0", {}};
+    case Icon::bluetooth: return {"M14 15l20 18-10 9V6l10 9-20 18", {}};
+    case Icon::flight: return {"M24 5l4 14 15 9v4l-15-4v9l5 4v2l-9-2-9 2v-2l5-4v-9L5 32v-4l15-9z", {}};
+    case Icon::rotate: return {"M40 24a16 16 0 1 1-5-12M36 5v8h-8", {}};
+    case Icon::plus: return {"M24 9v30M9 24h30", {}};
+    case Icon::check: return {"M8 25l11 11L40 13", {}};
+    case Icon::share: return {"M24 30V7M15 15l9-9 9 9M9 26v15h30V26", {}};
+    case Icon::trash: return {"M9 13h30M18 13V7h12v6M13 13l2 28h18l2-28", {}};
+    case Icon::more: return {"M10 24h1M23.5 24h1M37 24h1", {}};
+    case Icon::chevron_up: return {"M9 30l15-15 15 15", {}};
+    case Icon::shift: return {"M10 28l14-14 14 14", {}};
+    case Icon::erase: return {"M16 11h27v26H16L4 24zM23 18l12 12M35 18L23 30", {}};
+    case Icon::arrow_left: return {"M42 24H8M20 12L8 24l12 12", {}};
+    case Icon::file: return {"M11 5h17l9 9v29H11zM28 5v9h9", {}};
+    case Icon::music: return {"M17 36V9l22-4v26", {{12, 36, 5}, {34, 31, 5}}};
+    case Icon::minimise: return {"M10 34h28", {}};
+    case Icon::maximise: return {"M10 10h28v28H10z", {}};
     }
     return {"", {}};
-}
-// Reads only the constant strings above.
-void add_strokes(Path& out, const char* d, Vec2 origin, float scale, float width) {
-    std::vector<Vec2> line;
-    Vec2 at, start;
-    auto place = [&](Vec2 p) { return origin + p * scale; };
-    auto finish = [&] { if (line.size() > 1) out.stroke(line, width); line.clear(); };
-    char command = 0;
-    auto number = [&d] {
-        while (*d == ' ' || *d == ',') ++d;
-        char* end = nullptr;
-        const float v = std::strtof(d, &end);
-        d = end;
-        return v;
-    };
-    while (*d) {
-        while (*d == ' ') ++d;
-        if ((*d >= 'A' && *d <= 'Z') || (*d >= 'a' && *d <= 'z')) command = *d++;
-        const Vec2 base = command >= 'a' ? at : Vec2{};
-        switch (command) {
-        case 'M': case 'm': finish(); at = start = base + Vec2{number(), 0}; at.y = start.y = base.y + number(); line = {place(at)}; command = command == 'M' ? 'L' : 'l'; break;
-        case 'L': case 'l': { const float x = number(), y = number(); at = base + Vec2{x, y}; line.push_back(place(at)); break; }
-        case 'H': case 'h': at.x = base.x + number(); line.push_back(place(at)); break;
-        case 'V': case 'v': at.y = base.y + number(); line.push_back(place(at)); break;
-        case 'C': case 'c': {
-            Vec2 p[3];
-            for (Vec2& q : p) { q.x = base.x + number(); q.y = base.y + number(); }
-            for (int i = 1; i <= 12; ++i) {
-                const float t = static_cast<float>(i) / 12, u = 1 - t;
-                line.push_back(place(at * (u * u * u) + p[0] * (3 * u * u * t) + p[1] * (3 * u * t * t) + p[2] * (t * t * t)));
-            }
-            at = p[2];
-            break;
-        }
-        case 'Z': case 'z': at = start; line.push_back(place(at)); finish(); line = {place(at)}; command = 0; break;
-        default: return;
-        }
-    }
-    finish();
 }
 } // namespace
 void draw_icon(Canvas& canvas, Icon icon, Rect area, Color color, float line) {
@@ -78,7 +55,10 @@ void draw_icon(Canvas& canvas, Icon icon, Rect area, Color color, float line) {
     const float scale = std::min(area.w, area.h) / 48;
     const Vec2 origin{area.x + (area.w - 48 * scale) / 2, area.y + (area.h - 48 * scale) / 2};
     Path path;
-    add_strokes(path, s.path, origin, scale, line * scale);
+    for (Outline& o : outline(s.path)) {
+        for (Vec2& p : o.points) p = origin + p * scale;
+        path.stroke(o.points, line * scale);
+    }
     for (auto ring : s.rings) {
         if (ring.r == 0) continue;
         std::vector<Vec2> loop;
