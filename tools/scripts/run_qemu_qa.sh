@@ -16,6 +16,7 @@
 # Evidence: build/qa/qemu/<config>/run-NN.com1.log and run-NN.png, plus
 # build/qa/qemu/summary.txt (build/qa/qemu-arm64/ for arm64).
 # build/qemu-com1.log is the last x86_64 log (CI artifact).
+# One run per CPU at a time in a checkout; a second one is refused.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARCH=x86_64
@@ -27,7 +28,7 @@ while [[ $# -gt 0 ]]; do
         --arch) ARCH="${2:?--arch needs a value}"; shift 2 ;;
         --runs) RUNS="${2:?--runs needs a value}"; shift 2 ;;
         --resolution) RESOLUTIONS+=("${2:?--resolution needs a value}"); shift 2 ;;
-        -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}"; exit 0 ;;
         -*) echo "[QEMU][ERROR] Unknown option: $1" >&2; exit 2 ;;
         *) ISO="$1"; shift ;;
     esac
@@ -42,7 +43,7 @@ case "$ARCH" in
     *) echo "[QEMU][ERROR] Unknown CPU: $ARCH (use x86_64 or arm64)" >&2; exit 2 ;;
 esac
 ISO="${ISO:-$OUT/parama.iso}"
-for bin in "$EMULATOR" python3 cc xorriso; do
+for bin in "$EMULATOR" python3 cc xorriso flock; do
     command -v "$bin" >/dev/null || { echo "[QEMU][ERROR] Missing prerequisite: $bin" >&2; exit 2; }
 done
 [[ -f "$ISO" ]] || { echo "[QEMU][ERROR] Missing ISO: $ISO" >&2; exit 2; }
@@ -52,9 +53,14 @@ for path in "${FIRMWARES[@]}"; do
 done
 [[ -n "$firmware" ]] || { echo '[QEMU][ERROR] No UEFI firmware found for this CPU' >&2; exit 2; }
 
+# The copies, logs and report under $QA belong to one run, so hold a lock on it.
+# The lock sits beside $QA because $QA is emptied here.
+mkdir -p "$(dirname "$QA")"
+exec 9>"$QA.lock"
+flock -n 9 || { echo "[QEMU][ERROR] Another $ARCH boot QA is running in this checkout" >&2; exit 2; }
 rm -rf -- "$QA"
-mkdir -p "$QA" "$ROOT/build/tests"
-RENDERER="$ROOT/build/tests/render_splash"
+mkdir -p "$QA"
+RENDERER="$QA/render_splash"
 cc -std=c2x -O1 -Wall -Wextra -Werror -I"$ROOT/kernel/include" -I"$ROOT/third_party" \
     "$ROOT/tools/tests/render_splash.c" "$ROOT/kernel/core/display/boot_display.c" -o "$RENDERER"
 
