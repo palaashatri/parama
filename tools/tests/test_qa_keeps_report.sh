@@ -36,7 +36,7 @@ command -v xorriso >/dev/null || { echo '[QA-REPORT][SKIP] no xorriso'; exit 0; 
 # ARM64: an ordinary ISO whose pair record a stopped rebuild has removed.
 iso "$copy/build/arm64/parama.iso" /boot/kernel.elf
 iso "$copy/build/arm64-fault/parama.iso" /boot/kernel.elf
-refused arm64 qemu-arm64 'not from the same build'
+refused arm64 qemu-arm64 'was not built together with'
 # Either CPU: an ISO with no kernel in it.
 iso "$copy/build/parama.iso" /other
 refused x86_64 qemu 'No /boot/kernel.elf'

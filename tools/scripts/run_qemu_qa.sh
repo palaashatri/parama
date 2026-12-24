@@ -8,10 +8,11 @@
 #   --resolution WxH  also boot an ISO variant requesting this Limine mode;
 #                     repeatable. Fails if the kernel reports a different mode.
 # Always boots ISO (default: that CPU's ISO under build/) at the firmware's default
-# mode. Resolution variants use the kernel taken out of that ISO, and the arm64 fault
-# image must come from the same build as it. Each boot is a fresh QEMU process (cold power-on) and must show
-# ordered serial markers, no fatal, and a screendump identical to a host render of
-# the same kernel display code.
+# mode. Resolution variants use the kernel taken out of that ISO. The arm64 fault
+# image must have been built together with that kernel; nothing else in the ISO is
+# compared with it. Each boot is a fresh QEMU process (cold power-on) and must
+# show ordered serial markers, no fatal, and a screendump identical to a host
+# render of the same kernel display code.
 #
 # Evidence: build/qa/qemu/<config>/run-NN.com1.log and run-NN.png, plus
 # build/qa/qemu/summary.txt (build/qa/qemu-arm64/ for arm64).
@@ -29,7 +30,7 @@ while [[ $# -gt 0 ]]; do
         --arch) ARCH="${2:?--arch needs a value}"; shift 2 ;;
         --runs) RUNS="${2:?--runs needs a value}"; shift 2 ;;
         --resolution) RESOLUTIONS+=("${2:?--resolution needs a value}"); shift 2 ;;
-        -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}"; exit 0 ;;
         -*) echo "[QEMU][ERROR] Unknown option: $1" >&2; exit 2 ;;
         *) ISO="$1"; shift ;;
     esac
@@ -103,7 +104,7 @@ if [[ "$ARCH" == arm64 ]]; then
     fault_sha="$(sha256sum "$FAULT_ISO" | cut -d' ' -f1)"
     PAIR="$ROOT/build/arm64-fault/pair.sha256"
     if ! grep -qs "^$kernel_sha " "$PAIR" || ! grep -qs "^$fault_sha " "$PAIR"; then
-        echo "[QEMU][ERROR] $FAULT_SOURCE is not from the same build as $SOURCE_ISO; run build.sh arm64" >&2; exit 2
+        echo "[QEMU][ERROR] $FAULT_SOURCE was not built together with the kernel in $SOURCE_ISO; run build.sh arm64" >&2; exit 2
     fi
     CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2" "fault|$FAULT_ISO||--expect-fault")
 fi
@@ -121,7 +122,7 @@ QA="$REPORT"
     echo "PARAMA QEMU boot QA, $ARCH ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
     echo "kernel sha256: $kernel_sha (taken from the ISO)"
     echo "iso sha256:    $(sha256sum "$ISO" | cut -d' ' -f1)"
-    [[ "$ARCH" != arm64 ]] || echo "fault iso:     $fault_sha (same build)"
+    [[ "$ARCH" != arm64 ]] || echo "fault iso:     $fault_sha (built with the tested kernel)"
     echo "firmware:      $firmware"
     echo "emulator:      $("$EMULATOR" --version | head -1)"
     echo "runs per configuration: $RUNS"
