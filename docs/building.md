@@ -79,7 +79,9 @@ CI runs both gates on every pull request with three boots per mode, and ten on `
 
 In one checkout, one build runs at a time and a boot run waits for a build to finish, so
 it never tests files from two builds. The boots themselves do not hold up a build.
-A boot run that is refused leaves the last report where it was.
+A boot run replaces the last report only once it has finished: one that is refused or
+stops early leaves it, and keeps its own logs in `build/qa/qemu.next.*/`. An ISO
+kept inside the report folders is refused.
 
 ## See the Start screen on a PC
 

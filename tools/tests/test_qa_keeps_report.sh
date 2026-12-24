@@ -50,48 +50,78 @@ if [[ ! -f "$mine" ]]; then
     echo "[QA-REPORT][FAIL] a boot run removed the ISO it was given" >&2
     failed=1
 fi
-# The last report survives a run that stops while putting the new one in place,
-# and a second run that stops the same way.
+# The rest goes as far as booting, so it needs QEMU. A stand-in for the boot
+# check answers at once: nothing is really booted.
 if grep -qE 'Missing prerequisite|No UEFI firmware' "$copy/x86_64.log"; then
     : # said above: no QEMU or firmware
 elif [[ ! -f "$ROOT/build/limine-binary/limine" ]]; then
-    echo '[QA-REPORT][SKIP] interrupted run: no Limine yet; run build.sh'
+    echo '[QA-REPORT][SKIP] runs that reach booting: no Limine yet; run build.sh'
 else
     # Far enough into a run to build boot images, which takes these.
     cp -r -- "$ROOT/boot" "$copy/"
     cp -r -- "$ROOT/build/limine-binary" "$copy/build/"
-    mkdir -p "$copy/bin"
-    cat > "$copy/bin/mv" <<SHIM
+    mkdir -p "$copy/bin" "$copy/failing-mv"
+    cat > "$copy/bin/python3" <<'SHIM'
+#!/bin/sh
+# With QA_PID set, the run is killed outright while it is booting.
+[ -z "${QA_PID:-}" ] || { kill -KILL "$QA_PID"; exit 1; }
+echo '[QEMU][PASS] stand-in'
+SHIM
+    cat > "$copy/failing-mv/mv" <<SHIM
 #!/bin/sh
 # Stands in for a move that fails: any staged report onto the report folder.
 for last; do :; done
 case "\$last" in */build/qa/qemu) case "\$*" in *qemu.next*) touch "$copy/move-failed"; exit 1 ;; esac ;; esac
 exec $(command -v mv) "\$@"
 SHIM
-    chmod +x "$copy/bin/mv"
+    chmod +x "$copy/bin/python3" "$copy/failing-mv/mv"
     iso "$copy/build/parama.iso" /boot/kernel.elf
     # And a fault image recorded as built together with the kernel in it.
     iso "$copy/build/x86_64-fault/parama.iso" /boot/kernel.elf
     sha256sum "$copy/file" "$copy/build/x86_64-fault/parama.iso" > "$copy/build/x86_64-fault/pair.sha256"
-    rm -rf -- "$copy/build/qa"
-    mkdir -p "$copy/build/qa/qemu"
-    echo 'the last run' > "$copy/build/qa/qemu/summary.txt"
+    qa() { PATH="$copy/bin:$PATH" bash "$copy/tools/scripts/run_qemu_qa.sh" "$@" >"$copy/qa.log" 2>&1; }
+    last_report() { rm -rf -- "$copy/build/qa"; mkdir -p "$copy/build/qa/qemu"; echo 'the last run' > "$copy/build/qa/qemu/summary.txt"; }
+    kept() { grep -qsx 'the last run' "$copy"/build/qa/qemu{,.old}/summary.txt; }
+    fault() { echo "[QA-REPORT][FAIL] $1" >&2; tail -3 "$copy/qa.log" >&2; failed=1; }
+
+    # A run that gets to the end replaces the report and keeps no spare.
+    last_report
+    qa || fault 'a run with passing boots failed'
+    grep -qs '1/1 boots passed' "$copy/build/qa/qemu/summary.txt" || fault 'a finished run did not publish its report'
+    [[ ! -e "$copy/build/qa/qemu.old" ]] || fault 'a finished run left the old report behind'
+
+    # A run killed while booting keeps the last report, and so do runs after it
+    # that fail to put their own in place.
+    last_report
+    status=0
+    QA_PATH="$copy/bin:$PATH" bash -c 'export QA_PID=$$; PATH="$QA_PATH" exec bash "$0"' \
+        "$copy/tools/scripts/run_qemu_qa.sh" >"$copy/qa.log" 2>&1 || status=$?
+    [[ $status -ne 0 ]] || fault 'the run that should have been killed finished'
+    [[ "$(cat "$copy/build/qa/qemu/summary.txt" 2>/dev/null)" == 'the last run' ]] \
+        || fault 'a run killed while booting lost the last report'
     for attempt in 1 2; do
         status=0
-        PATH="$copy/bin:$PATH" bash "$copy/tools/scripts/run_qemu_qa.sh" >"$copy/mv.log" 2>&1 || status=$?
-        if [[ $status -eq 0 ]] || ! grep -qsx 'the last run' "$copy"/build/qa/qemu{,.old}/summary.txt; then
-            echo "[QA-REPORT][FAIL] attempt $attempt: a failed move lost the last report (exit $status)" >&2
-            tail -3 "$copy/mv.log" >&2
-            failed=1
-            break
-        fi
-        if [[ ! -e "$copy/move-failed" ]]; then
-            echo "[QA-REPORT][FAIL] attempt $attempt stopped before the move it was meant to break:" >&2
-            tail -3 "$copy/mv.log" >&2
-            failed=1
-            break
-        fi
+        PATH="$copy/failing-mv:$copy/bin:$PATH" bash "$copy/tools/scripts/run_qemu_qa.sh" >"$copy/qa.log" 2>&1 || status=$?
+        [[ $status -ne 0 ]] && kept || fault "attempt $attempt: a failed move lost the last report (exit $status)"
+        [[ -e "$copy/move-failed" ]] || fault "attempt $attempt stopped before the move it was meant to break"
         rm -f -- "$copy/move-failed"
+    done
+
+    # An ISO the caller keeps where reports go is refused, never swept away.
+    for where in qemu qemu.old; do
+        last_report
+        mine="$copy/build/qa/$where/mine.iso"
+        iso "$mine" /boot/kernel.elf
+        status=0
+        qa "$mine" || status=$?
+        [[ -f "$mine" ]] || fault "a run removed the ISO it was given in $where"
+        [[ $status -eq 2 ]] || fault "an ISO inside $where was not refused (exit $status)"
+        last_report
+        mkdir -p "$copy/build/qa/$where"
+        ln -sf "$copy/build/parama.iso" "$copy/build/qa/$where/link.iso"
+        status=0
+        qa "$copy/build/qa/$where/link.iso" || status=$?
+        [[ -L "$copy/build/qa/$where/link.iso" && $status -eq 2 ]] || fault "a link inside $where was not refused (exit $status)"
     done
 fi
 if [[ $checked -eq 0 ]]; then
