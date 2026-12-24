@@ -75,6 +75,10 @@ The firmware offers no mode below 640x480, so `320x200` is covered only by a uni
 
 CI runs both gates on every pull request with three boots per mode, and ten on `main`.
 
+In one checkout, one build runs at a time and a boot run waits for a build to finish, so
+it never tests files from two builds. The boots themselves do not hold up a build.
+A boot run that is refused leaves the last report where it was.
+
 ## See the Start screen on a PC
 
 The Start screen runs in a window on Linux, or inside WSL2 on Windows 11, where the
@@ -90,13 +94,40 @@ bash tools/scripts/preview.sh --hour 21       # at a chosen time
 | Do | With |
 |---|---|
 | Unlock | drag up |
+| Back | the Back button, swipe in from a side edge, or `Esc` |
+| Start | the Start button, swipe up from the bottom, or `Home` |
+| Open apps | hold Back, swipe up from the bottom and rest there, or `F7` |
 | App list | drag left, or just type |
 | Move or resize a tile | press and hold it |
-| Back, Start | `Esc`, `Home` |
-| Reduce motion, next hour, next wallpaper, lock | `F2`, `F3`, `F4`, `F5` |
+| Move about and choose without a mouse | arrow keys, `Enter` |
+| Quick settings and notifications | drag down from the status bar, or `F6` |
+| Reduce motion, next hour, next wallpaper | `F2`, `F3`, `F4` |
+| Power button: screen off and locked, or on again | `F5` |
+| Volume buttons | `Page Up`, `Page Down` |
+| Phone or monitor, over the same running apps | `F8` |
+| Stop the Notes app, to see a stopped tile | `F9` |
+| A call comes in, a text comes in (on the practice line) | `F10`, `F11` |
+
+The lock screen asks for no PIN unless one is given with `--pin 2580`.
+
+Music and Videos come with tunes and clips made by the program. To try your own,
+give `--music FILE.wav` (16-bit) or `--video FILE.y4m` (uncompressed, up to 640
+pixels a side), each as often as you like. FFmpeg makes both:
+
+```bash
+ffmpeg -i song.mp3 -c:a pcm_s16le song.wav
+```
+
+```bash
+ffmpeg -i clip.mp4 -t 20 -vf scale=320:-2 -pix_fmt yuv420p clip.y4m
+```
 
 `bash tools/scripts/test_ui.sh` tests it without a window, under AddressSanitizer and
-UndefinedBehaviorSanitizer. The same program can write its scripted tour as raw frames:
+UndefinedBehaviorSanitizer, then builds it as it is used and proves the protections of
+that build ([status.md](status.md#security-on-the-pc-build)). `--boards FOLDER` writes a
+picture of each designed screen. The same program can write its scripted tours as raw
+frames (`--desktop-tour` for the monitor, at 1440x900), and with `--audio FILE` what
+was heard on the phone tour (16-bit stereo, 44.1 kHz):
 
 ```bash
 build/preview/parama-preview --tour 60 | ffmpeg -f rawvideo -pixel_format rgb24 \

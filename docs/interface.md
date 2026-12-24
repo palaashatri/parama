@@ -2,10 +2,10 @@
 
 How PARAMA looks, moves and behaves on a phone and on a monitor.
 
-**Status:** the toolkit, Start screen, app list, lock screen and wallpapers exist and run
+**Status:** the toolkit, both shells, the lock screen, wallpapers and the [apps](#apps) run
 in a window on a PC ([how to run it](building.md#see-the-start-screen-on-a-pc)). Nothing
-here runs on PARAMA itself yet, no app behind a tile is real, and the desktop shell is
-not started.
+here runs on PARAMA itself yet, and what the apps show is sample data
+([status.md](status.md#the-interface-on-a-pc)).
 
 ## Look
 
@@ -24,6 +24,25 @@ not started.
 
 - No shadows or blur. See-through surfaces are allowed only where they show the
   wallpaper. This keeps drawing affordable without a graphics driver.
+
+## Getting around
+
+On a phone, each of these can be done by touch gesture, and all but one by button.
+
+| To | Button | Gesture |
+|---|---|---|
+| go back | Back | swipe in from either side edge |
+| go to Start | the square logo | swipe up from the bottom |
+| see open apps | hold Back | swipe up from the bottom and rest there |
+| see every app | All apps | swipe left on Start |
+| quick settings and notifications | — | pull down from the status bar |
+
+- The three buttons sit along the bottom. Settings can put them away; a thin bar then
+  shows where to swipe up from.
+- A swipe from the edge is Back only when it moves inward. Any other drag there
+  belongs to the app, and a swipe let go early does nothing.
+- On the side of the phone, the power button turns the screen off and locks it. The
+  volume buttons change what is playing, and the ringer when nothing is.
 
 ## Start screen
 
@@ -88,9 +107,31 @@ Motion shows where things come from and go to. It never makes anyone wait.
   other scripts that need shaping.
 - Other libraries stay out of the toolkit. SDL opens the preview window on a PC and
   never ships in PARAMA.
-- Only show controls that work against a real service. The first apps are the six in
-  [milestones.md](milestones.md) (M12); notifications, a terminal, a task monitor and
-  screenshots come after them.
+
+## Apps
+
+Only show controls that work against a real service. The PC preview is the exception:
+it has stand-ins, listed in [status.md](status.md#the-interface-on-a-pc), and Phone,
+Messages and Camera say so on screen. On PARAMA an app ships when its service is real.
+
+The first apps are the six in [milestones.md](milestones.md) (M12): Settings, Files,
+Notes, Clock, Calculator and Photos. These follow them:
+
+| App | What it does | What it must keep to |
+|---|---|---|
+| Phone | dials, rings, keeps recent calls | real calls wait for M16 |
+| Messages | conversations by number | real texts wait for M16 |
+| Calendar | month view and events | |
+| Camera | takes a picture, which appears in Photos | the camera is used only while the viewfinder is on screen |
+| Music | plays files | goes on with the screen off; stops when the app is closed or removed |
+| Videos | plays files | pauses when it is not seen |
+
+- Like every app, these start with no access. Phone and Messages show a contact's name
+  only when allowed to read contacts; otherwise they show the number.
+- Until calls are reliable, PARAMA cannot be anyone's only phone, and nothing may
+  suggest that an emergency call would work (M16).
+
+Notifications, a terminal, a task monitor and screenshots come after these.
 
 [SLOPOS](https://github.com/palaashatri/rust-slopos) is a separate project (owner
 decision, 2026-12-23). It is not PARAMA's desktop, and PARAMA takes no themes, icons,

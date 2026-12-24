@@ -8,15 +8,17 @@
 #   --resolution WxH  also boot an ISO variant requesting this Limine mode;
 #                     repeatable. Fails if the kernel reports a different mode.
 # Always boots ISO (default: that CPU's ISO under build/) at the firmware's default
-# mode. Resolution variants use the kernel taken out of that ISO, and the fault
-# image must come from the same build as it. Each boot is a fresh QEMU process (cold power-on) and must show
-# ordered serial markers, no fatal, and a screendump identical to a host render of
-# the same kernel display code.
+# mode. Resolution variants use the ISO's /boot/kernel.elf. The fault image must
+# have been built together with that file; which file the ISO's boot entry loads
+# is not checked. Each boot is a fresh QEMU process (cold power-on) and must show
+# ordered serial markers, no fatal, and a screendump identical to a host render
+# of the same kernel display code.
 #
 # Evidence: build/qa/qemu/<config>/run-NN.com1.log and run-NN.png, plus
 # build/qa/qemu/summary.txt (build/qa/qemu-arm64/ for arm64).
 # build/qemu-com1.log is the last x86_64 log (CI artifact).
-# One run per CPU at a time in a checkout; a second one is refused.
+# One run per CPU at a time in a checkout; a second one is refused. A run waits for
+# a build in progress, and builds wait while it takes its copies.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARCH=x86_64
@@ -28,7 +30,7 @@ while [[ $# -gt 0 ]]; do
         --arch) ARCH="${2:?--arch needs a value}"; shift 2 ;;
         --runs) RUNS="${2:?--runs needs a value}"; shift 2 ;;
         --resolution) RESOLUTIONS+=("${2:?--resolution needs a value}"); shift 2 ;;
-        -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}"; exit 0 ;;
         -*) echo "[QEMU][ERROR] Unknown option: $1" >&2; exit 2 ;;
         *) ISO="$1"; shift ;;
     esac
@@ -43,7 +45,13 @@ case "$ARCH" in
     *) echo "[QEMU][ERROR] Unknown CPU: $ARCH (use x86_64 or arm64)" >&2; exit 2 ;;
 esac
 ISO="${ISO:-$OUT/parama.iso}"
-for bin in "$EMULATOR" python3 cc xorriso flock; do
+# Hold builds off until this run has its own copies, so it never reads files from
+# two builds or one that is half written.
+command -v flock >/dev/null || { echo "[QEMU][ERROR] Missing prerequisite: flock" >&2; exit 2; }
+mkdir -p "$ROOT/build"
+exec 8>"$ROOT/build/.lock"
+flock -s -n 8 || { echo '[QEMU] Waiting for a build to finish'; flock -s 8; }
+for bin in "$EMULATOR" python3 cc xorriso; do
     command -v "$bin" >/dev/null || { echo "[QEMU][ERROR] Missing prerequisite: $bin" >&2; exit 2; }
 done
 [[ -f "$ISO" ]] || { echo "[QEMU][ERROR] Missing ISO: $ISO" >&2; exit 2; }
@@ -54,12 +62,17 @@ done
 [[ -n "$firmware" ]] || { echo '[QEMU][ERROR] No UEFI firmware found for this CPU' >&2; exit 2; }
 
 # The copies, logs and report under $QA belong to one run, so hold a lock on it.
-# The lock sits beside $QA because $QA is emptied here.
+# The lock sits beside $QA because $QA is replaced below.
 mkdir -p "$(dirname "$QA")"
 exec 9>"$QA.lock"
 flock -n 9 || { echo "[QEMU][ERROR] Another $ARCH boot QA is running in this checkout" >&2; exit 2; }
-rm -rf -- "$QA"
-mkdir -p "$QA"
+# Make everything ready beside the last report, in a folder no one else has: an
+# ISO the caller keeps under build/ must not be swept away. The report is replaced
+# only once this run is sure to boot something.
+REPORT="$QA"
+QA="$(mktemp -d "$REPORT.next.XXXXXX")"
+STAGING="$QA"
+trap 'rm -rf -- "$STAGING"' EXIT
 RENDERER="$QA/render_splash"
 cc -std=c2x -O1 -Wall -Wextra -Werror -I"$ROOT/kernel/include" -I"$ROOT/third_party" \
     "$ROOT/tools/tests/render_splash.c" "$ROOT/kernel/core/display/boot_display.c" -o "$RENDERER"
@@ -91,16 +104,31 @@ cp -- "$FAULT_SOURCE" "$FAULT_ISO"
 fault_sha="$(sha256sum "$FAULT_ISO" | cut -d' ' -f1)"
 PAIR="$FAULT_DIR/pair.sha256"
 if ! grep -qs "^$kernel_sha " "$PAIR" || ! grep -qs "^$fault_sha " "$PAIR"; then
-    echo "[QEMU][ERROR] $FAULT_SOURCE is not from the same build as $SOURCE_ISO; run build.sh $ARCH" >&2; exit 2
+    echo "[QEMU][ERROR] $FAULT_SOURCE was not built together with the kernel in $SOURCE_ISO; run build.sh $ARCH" >&2; exit 2
 fi
 [[ "$ARCH" != arm64 ]] || CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2")
 CONFIGS+=("fault|$FAULT_ISO||--expect-fault")
+
+exec 8>&- # every file to be booted is now under $QA
+
+# Set the last report aside until the new one is in its place. A copy set aside by
+# a run that stopped here is left alone while it is the only one.
+if [[ -e "$REPORT" ]]; then
+    rm -rf -- "$REPORT.old"
+    mv -- "$REPORT" "$REPORT.old"
+fi
+mv -- "$QA" "$REPORT"
+rm -rf -- "$REPORT.old"
+CONFIGS=("${CONFIGS[@]//"$QA"/"$REPORT"}")
+ISO="$REPORT/tested.iso"
+RENDERER="$REPORT/render_splash"
+QA="$REPORT"
 
 {
     echo "PARAMA QEMU boot QA, $ARCH ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
     echo "kernel sha256: $kernel_sha (taken from the ISO)"
     echo "iso sha256:    $(sha256sum "$ISO" | cut -d' ' -f1)"
-    echo "fault iso:     $fault_sha (same build)"
+    echo "fault iso:     $fault_sha (built with /boot/kernel.elf; boot entry not checked)"
     echo "firmware:      $firmware"
     echo "emulator:      $("$EMULATOR" --version | head -1)"
     echo "runs per configuration: $RUNS"

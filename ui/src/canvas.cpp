@@ -17,6 +17,12 @@ void over(std::uint32_t& below, std::uint32_t above) {
     if (a == 255) below = above;
     else if (above != 0) below = above + scale_pixel(below, 256 - a - (a >> 7));
 }
+// A see-through pixel over many: the same sum for each, with nothing to decide,
+// so the compiler can do several at once.
+void blend(std::uint32_t* out, int count, std::uint32_t above) {
+    const std::uint32_t a = above >> 24, keep = 256 - a - (a >> 7);
+    for (int x = 0; x < count; ++x) out[x] = above + scale_pixel(out[x], keep);
+}
 int down(float v) { return static_cast<int>(std::floor(v)); }
 int up(float v) { return static_cast<int>(std::ceil(v)); }
 } // namespace
@@ -31,16 +37,36 @@ void Path::circle(Vec2 centre, float radius) {
     add(std::move(loop));
 }
 void Path::stroke(const std::vector<Vec2>& points, float width) {
-    // Every piece winds the same way as circle(), so overlaps add up and are
-    // then limited to full coverage instead of cancelling out.
-    for (std::size_t i = 0; i < points.size(); ++i) {
-        circle(points[i], width / 2);
-        if (i == 0) continue;
-        const Vec2 a = points[i - 1], b = points[i], d = b - a;
-        const float length = std::hypot(d.x, d.y);
-        if (length < 1e-4f) continue;
-        const Vec2 n = Vec2{-d.y, d.x} * (width / 2 / length);
-        add({a - n, b - n, b + n, a + n});
+    // Cut-square ends and pointed corners, as SVG draws by default. Neighbouring
+    // pieces share their joint edge, so no part is covered twice.
+    std::vector<Vec2> line;
+    for (const Vec2 p : points)
+        if (line.empty() || std::hypot(p.x - line.back().x, p.y - line.back().y) > 1e-3f) line.push_back(p);
+    const bool closed = line.size() > 3 && std::hypot(line.front().x - line.back().x, line.front().y - line.back().y) <= 1e-3f;
+    if (closed) line.pop_back();
+    if (line.size() < 2) return;
+    const float half = width / 2;
+    const std::size_t count = closed ? line.size() : line.size() - 1;
+    std::vector<Vec2> normal(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const Vec2 d = line[(i + 1) % line.size()] - line[i];
+        normal[i] = Vec2{-d.y, d.x} * (half / std::hypot(d.x, d.y));
+    }
+    // Where two pieces meet: one shared offset, unless the turn is so sharp that
+    // a point would reach far out. Then the joint is rounded instead.
+    std::vector<bool> shared(line.size(), false);
+    std::vector<Vec2> miter(line.size());
+    for (std::size_t v = 0; v < line.size(); ++v) {
+        if (!closed && (v == 0 || v + 1 == line.size())) continue;
+        const Vec2 a = normal[(v + count - 1) % count], b = normal[v % count];
+        const float cosine = (a.x * b.x + a.y * b.y) / (half * half);
+        if (cosine > -0.5f) { shared[v] = true; miter[v] = (a + b) * (1 / (1 + cosine)); }
+        else circle(line[v], half);
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t j = (i + 1) % line.size();
+        const Vec2 a = line[i], b = line[j], na = shared[i] ? miter[i] : normal[i], nb = shared[j] ? miter[j] : normal[i];
+        add({a - na, b - nb, b + nb, a + na});
     }
 }
 void Surface::resize(int width, int height) {
@@ -85,8 +111,9 @@ void Canvas::fill(Rect area, Color color) {
         int inner0 = first, inner1 = last;
         if (covered(first, x0, x1) < 1) { over(out[first], premultiply(color, cy * covered(first, x0, x1))); ++inner0; }
         if (inner1 > inner0 && covered(last - 1, x0, x1) < 1) { --inner1; over(out[inner1], premultiply(color, cy * covered(inner1, x0, x1))); }
-        if (whole >> 24 == 255) { if (inner1 > inner0) std::fill(out + inner0, out + inner1, whole); }
-        else for (int x = inner0; x < inner1; ++x) over(out[x], whole);
+        if (inner1 <= inner0) continue;
+        if (whole >> 24 == 255) std::fill(out + inner0, out + inner1, whole);
+        else if (whole >> 24 != 0) blend(out + inner0, inner1 - inner0, whole);
     }
 }
 void Canvas::outline(Rect r, float t, Color color) {
@@ -110,11 +137,19 @@ void Canvas::row_mask(int y, int x0, int count, const float* coverage, Color col
     std::uint32_t* out = target_->row(y) + x0;
     const std::uint32_t solid = premultiply(color, 1);
     float sum = 0;
-    for (int x = 0; x < count; ++x) {
+    for (int x = 0; x < count;) {
         sum += coverage[x];
+        // No edge crosses the pixels up to the next one that changes the sum, so
+        // they are all covered alike and can be done as one run.
+        int end = x + 1;
+        while (end < count && coverage[end] == 0) ++end;
         const float c = std::min(std::fabs(sum), 1.0f);
-        if (c > 0.998f) over(out[x], solid);
-        else if (c > 0.002f) over(out[x], scale_pixel(solid, static_cast<std::uint32_t>(c * 256)));
+        if (c > 0.002f) {
+            const std::uint32_t p = c > 0.998f ? solid : scale_pixel(solid, static_cast<std::uint32_t>(c * 256));
+            if (p >> 24 == 255) std::fill(out + x, out + end, p);
+            else for (int i = x; i < end; ++i) over(out[i], p);
+        }
+        x = end;
     }
 }
 // Exact-area antialiasing: each edge adds its signed coverage to the pixels it
@@ -196,8 +231,55 @@ void Canvas::image(const Surface& source, Vec2 at, float opacity) {
     for (int y = std::max(py, top_); y < std::min(py + source.height(), bottom_); ++y) {
         const std::uint32_t* in = source.row(y - py) - px;
         std::uint32_t* out = target_->row(y);
-        if (k == 256) for (int x = x0; x < x1; ++x) over(out[x], in[x]);
-        else for (int x = x0; x < x1; ++x) over(out[x], scale_pixel(in[x], k));
+        // Most pictures are solid from end to end, and such a row is copied, or
+        // faded, with nothing to decide pixel by pixel.
+        std::uint32_t all = 0xff000000u;
+        for (int x = x0; x < x1; ++x) all &= in[x];
+        const bool solid = all >> 24 == 255;
+        if (k == 256) {
+            if (solid) std::copy(in + x0, in + x1, out + x0);
+            else for (int x = x0; x < x1; ++x) over(out[x], in[x]);
+        } else if (solid) {
+            const std::uint32_t a = (255 * k) >> 8, keep = 256 - a - (a >> 7);
+            for (int x = x0; x < x1; ++x) out[x] = scale_pixel(in[x], k) + scale_pixel(out[x], keep);
+        } else for (int x = x0; x < x1; ++x) over(out[x], scale_pixel(in[x], k));
+    }
+}
+void Canvas::stretch(const Surface& source, Rect area) {
+    if (source.width() <= 0 || source.height() <= 0) return;
+    const Vec2 a = to_pixels({area.x, area.y}), b = to_pixels({area.x + area.w, area.y + area.h});
+    const float w = b.x - a.x, h = b.y - a.y;
+    constexpr float most = 1e8f; // past this, or not a number, is nonsense
+    if (!(w > 0.5f && h > 0.5f && w < most && h < most && std::fabs(a.x) < most && std::fabs(a.y) < most)) return;
+    const int x0 = std::max(left_, down(a.x + 0.5f)), x1 = std::min(right_, down(b.x + 0.5f));
+    const int y0 = std::max(top_, down(a.y + 0.5f)), y1 = std::min(bottom_, down(b.y + 0.5f));
+    if (x1 <= x0 || y1 <= y0) return;
+    // Which two source lines a target line mixes, and how much of the second.
+    struct Take { int at, next; std::uint32_t part; };
+    const auto take = [](int pixel, float from, float size, int count) {
+        const float s = std::clamp((static_cast<float>(pixel) + 0.5f - from) / size * static_cast<float>(count) - 0.5f, 0.0f, static_cast<float>(count - 1));
+        const int i = static_cast<int>(s);
+        return Take{i, std::min(i + 1, count - 1), static_cast<std::uint32_t>((s - static_cast<float>(i)) * 256)};
+    };
+    const auto mix_pixels = [](std::uint32_t p, std::uint32_t q, std::uint32_t part) {
+        return p == q ? p : scale_pixel(p, 256 - part) + scale_pixel(q, part);
+    };
+    std::vector<Take> across; // the same for every line, so worked out once
+    across.reserve(static_cast<std::size_t>(x1 - x0));
+    for (int x = x0; x < x1; ++x) across.push_back(take(x, a.x, w, source.width()));
+    std::vector<std::uint32_t> line(static_cast<std::size_t>(source.width()));
+    for (int y = y0; y < y1; ++y) {
+        const Take v = take(y, a.y, h, source.height());
+        const std::uint32_t* upper = source.row(v.at);
+        const std::uint32_t* lower = source.row(v.next);
+        for (int i = across.front().at; i <= across.back().next; ++i)
+            line[static_cast<std::size_t>(i)] = mix_pixels(upper[i], lower[i], v.part);
+        std::uint32_t* out = target_->row(y) + x0;
+        for (const Take& t : across) {
+            std::uint32_t p = mix_pixels(line[static_cast<std::size_t>(t.at)], line[static_cast<std::size_t>(t.next)], t.part);
+            if (p >> 24 >= 252) p |= 0xff000000u; // rounding leaves 254 of 255 in solid pictures
+            over(*out++, p);
+        }
     }
 }
 void Canvas::project(const Surface& source, const Quad& corners, float opacity, float brightness) {
@@ -223,6 +305,15 @@ void Canvas::project(const Surface& source, const Quad& corners, float opacity, 
     const float sw = static_cast<float>(source.width()), sh = static_cast<float>(source.height());
     const int mx = source.width() - 1, my = source.height() - 1;
     const auto dim = static_cast<std::uint32_t>(clamp01(brightness) * 256), fade = static_cast<std::uint32_t>(clamp01(opacity) * 256);
+    // How far u and v move over one pixel, at most: twice what they do at the
+    // corners. A pixel further inside than that needs no edge smoothing.
+    float near_u = 0, near_v = 0;
+    constexpr float corner_u[] = {0, 1, 1, 0}, corner_v[] = {0, 0, 1, 1};
+    for (std::size_t i = 0; i < 4; ++i) {
+        const float inv = 2 / std::max(std::fabs(G * q[i].x + H * q[i].y + I), 1e-9f);
+        near_u = std::max(near_u, std::hypot(A - corner_u[i] * G, B - corner_u[i] * H) * inv);
+        near_v = std::max(near_v, std::hypot(D - corner_v[i] * G, E - corner_v[i] * H) * inv);
+    }
     for (int y = std::max(top_, down(min_y)); y < std::min(bottom_, up(max_y)); ++y) {
         std::uint32_t* out = target_->row(y);
         const float py = static_cast<float>(y) + 0.5f;
@@ -234,18 +325,25 @@ void Canvas::project(const Surface& source, const Quad& corners, float opacity, 
             const float nu = A * px + B * py + C, nv = D * px + E * py + F;
             const float u = nu * inv, v = nv * inv;
             // Distance to each edge in destination pixels gives smooth borders.
-            const float du = std::hypot(A - u * G, B - u * H) * std::fabs(inv), dv = std::hypot(D - v * G, E - v * H) * std::fabs(inv);
-            const float edge = std::min({u / du, (1 - u) / du, v / dv, (1 - v) / dv}) + 0.5f;
-            if (!(edge > 0)) continue;
+            float edge = 1;
+            if (!(u > near_u && u < 1 - near_u && v > near_v && v < 1 - near_v)) {
+                const float du = std::hypot(A - u * G, B - u * H) * std::fabs(inv), dv = std::hypot(D - v * G, E - v * H) * std::fabs(inv);
+                edge = std::min({u / du, (1 - u) / du, v / dv, (1 - v) / dv}) + 0.5f;
+                if (!(edge > 0)) continue;
+            }
             const float sx = std::clamp(u * sw - 0.5f, 0.0f, sw - 1), sy = std::clamp(v * sh - 0.5f, 0.0f, sh - 1);
             const int ix = static_cast<int>(sx), iy = static_cast<int>(sy);
             const auto fx = static_cast<std::uint32_t>((sx - static_cast<float>(ix)) * 256), fy = static_cast<std::uint32_t>((sy - static_cast<float>(iy)) * 256);
             const std::uint32_t* r0 = source.row(iy);
             const std::uint32_t* r1 = source.row(std::min(iy + 1, my));
             const int jx = std::min(ix + 1, mx);
-            const std::uint32_t t = scale_pixel(r0[ix], 256 - fx) + scale_pixel(r0[jx], fx);
-            const std::uint32_t s = scale_pixel(r1[ix], 256 - fx) + scale_pixel(r1[jx], fx);
-            std::uint32_t p = scale_pixel(t, 256 - fy) + scale_pixel(s, fy);
+            std::uint32_t p = r0[ix];
+            // Most of a tile is one flat colour, with nothing to mix.
+            if (((p ^ r0[jx]) | (p ^ r1[ix]) | (p ^ r1[jx])) != 0) {
+                const std::uint32_t t = scale_pixel(p, 256 - fx) + scale_pixel(r0[jx], fx);
+                const std::uint32_t s = scale_pixel(r1[ix], 256 - fx) + scale_pixel(r1[jx], fx);
+                p = scale_pixel(t, 256 - fy) + scale_pixel(s, fy);
+            }
             if (dim < 256) p = (p & 0xff000000u) | (scale_pixel(p, dim) & 0x00ffffffu);
             if (edge < 1) p = scale_pixel(p, static_cast<std::uint32_t>(edge * 256));
             if (fade < 256) p = scale_pixel(p, fade);

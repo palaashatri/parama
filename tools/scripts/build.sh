@@ -14,9 +14,14 @@ case "$ARCH" in
     *) echo "[BUILD][ERROR] Unknown CPU: $ARCH (use x86_64 or arm64)" >&2; exit 2 ;;
 esac
 FAULT="$ROOT/build/$ARCH-fault"
-for bin in cmake ninja clang ld.lld curl tar sha256sum xorriso cc make; do
+for bin in cmake ninja clang ld.lld curl tar sha256sum xorriso cc make flock; do
     command -v "$bin" >/dev/null || { echo "[BUILD][ERROR] Missing prerequisite: $bin" >&2; exit 2; }
 done
+# A build publishes several files and both CPUs share the Limine download, so one
+# build runs at a time in a checkout. Boot runs take the same lock while reading.
+mkdir -p "$ROOT/build"
+exec 8>"$ROOT/build/.lock"
+flock -n 8 || { echo '[BUILD] Waiting for another build or boot run'; flock 8; }
 compile() { # <output directory> [extra CMake options]
     cmake -S "$ROOT" -B "$1" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ROOT/toolchain/$ARCH-none.cmake" "${@:2}"
     cmake --build "$1" --parallel
