@@ -1,4 +1,5 @@
 // The toolkit's shared pieces: outlines, pictures and touchable screens.
+#include <cstdlib>
 #include "check.hpp"
 #include "parama/ui/keyboard.hpp"
 #include "parama/ui/page.hpp"
@@ -16,8 +17,55 @@ void test_outline() {
     const Vec2 end = wave[0].points.back();
     CHECK(std::fabs(end.x - 40) < 0.01f && std::fabs(end.y) < 0.01f);
     CHECK(wave[0].points.size() > 10);
+    // An arc ends where it says and stays on its circle, the long way round
+    // when asked to; flags may be run together.
+    for (const char* text : {"M40 24a16 16 0 1 1-5-12", "M40 24A16 16 0 11 35 12"}) {
+        const auto arc = outline(text);
+        CHECK(arc.size() == 1 && arc[0].points.size() > 20);
+        if (arc.empty()) continue;
+        float off = 0, low = 0;
+        for (const Vec2 p : arc[0].points) {
+            off = std::max(off, std::fabs(std::hypot(p.x - 24, p.y - 24) - 16));
+            low = std::max(low, p.y);
+        }
+        const Vec2 last = arc[0].points.back();
+        CHECK(off < 0.7f && low > 39 && std::fabs(last.x - 35) < 0.01f && std::fabs(last.y - 12) < 0.01f);
+    }
+    // Too small to reach: the radius grows. No radius: a straight line.
+    const auto grown = outline("M0 0a1 1 0 0 1 10 0"), flat = outline("M0 0a0 5 0 0 1 10 0");
+    CHECK(grown.size() == 1 && std::fabs(grown[0].points.back().x - 10) < 0.01f);
+    CHECK(flat.size() == 1 && flat[0].points.size() == 2);
     // Nonsense ends the outline instead of looping or reading past the end.
-    for (const char* bad : {"", "M", "M1", "q 1 2 3 4", "M1 2 L", "M1 2 3", "zzzz", "M 1e40 1e40 h nan"}) (void)outline(bad);
+    for (const char* bad : {"", "M", "M1", "q 1 2 3 4", "M1 2 L", "M1 2 3", "zzzz", "M 1e40 1e40 h nan", "M0 0a", "M0 0a5 5 0 2 1 3 3", "M0 0a5 5 0 1", "M0 0a1e38 1e38 0 0 1 1 1"}) (void)outline(bad);
+}
+// A line made of many short pieces looks the same as one long piece: joints do
+// not make it heavier. Ends are cut square and corners come to a point.
+void test_stroke() {
+    auto draw = [](const std::vector<Vec2>& points, float width = 3) {
+        Surface s(60, 40);
+        Canvas c(s);
+        Path path;
+        path.stroke(points, width);
+        c.fill(path, rgb(0xffffff));
+        return s;
+    };
+    std::vector<Vec2> many;
+    for (int i = 0; i <= 80; ++i) many.push_back({5 + static_cast<float>(i) * 0.5f, 10 + static_cast<float>(i) * 0.2f});
+    const Surface one = draw({{5, 10}, {45, 26}}), pieces = draw(many);
+    int heavier = 0;
+    for (int y = 0; y < 40; ++y)
+        for (int x = 0; x < 60; ++x) heavier += std::abs(static_cast<int>(one.row(y)[x] >> 24) - static_cast<int>(pieces.row(y)[x] >> 24)) > 12;
+    CHECK(heavier == 0);
+    const Surface flat = draw({{10, 20}, {30, 20}});
+    CHECK((pixel(flat, 10, 20) >> 24) == 255 && pixel(flat, 8, 20) == 0 && pixel(flat, 31, 20) == 0); // butt ends
+    const Surface corner = draw({{10, 30}, {30, 30}, {30, 10}}, 6);
+    CHECK((pixel(corner, 32, 32) >> 24) > 200); // the outer corner comes to a point
+    // A closed shape joins its two ends the same way.
+    const Surface square = draw({{10, 10}, {30, 10}, {30, 30}, {10, 30}, {10, 10}}, 6);
+    CHECK((pixel(square, 7, 7) >> 24) > 200);
+    // Doubling back and repeated points stay solid.
+    const Surface back = draw({{10, 20}, {40, 20}, {40, 20}, {12, 20}});
+    CHECK((pixel(back, 25, 20) >> 24) == 255 && (pixel(back, 39, 20) >> 24) == 255);
 }
 void test_picture(Font&) {
     for (int variant = 0; variant < kPictures; ++variant) {
@@ -123,6 +171,7 @@ int main(int argc, char** argv) {
     const auto font = Font::open(bytes);
     if (!font) { std::printf("FAIL no font\n"); return 1; }
     test_outline();
+    test_stroke();
     test_picture(*font);
     test_page(*font);
     test_keyboard(*font);

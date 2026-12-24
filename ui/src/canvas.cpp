@@ -31,16 +31,36 @@ void Path::circle(Vec2 centre, float radius) {
     add(std::move(loop));
 }
 void Path::stroke(const std::vector<Vec2>& points, float width) {
-    // Every piece winds the same way as circle(), so overlaps add up and are
-    // then limited to full coverage instead of cancelling out.
-    for (std::size_t i = 0; i < points.size(); ++i) {
-        circle(points[i], width / 2);
-        if (i == 0) continue;
-        const Vec2 a = points[i - 1], b = points[i], d = b - a;
-        const float length = std::hypot(d.x, d.y);
-        if (length < 1e-4f) continue;
-        const Vec2 n = Vec2{-d.y, d.x} * (width / 2 / length);
-        add({a - n, b - n, b + n, a + n});
+    // Cut-square ends and pointed corners, as SVG draws by default. Neighbouring
+    // pieces share their joint edge, so no part is covered twice.
+    std::vector<Vec2> line;
+    for (const Vec2 p : points)
+        if (line.empty() || std::hypot(p.x - line.back().x, p.y - line.back().y) > 1e-3f) line.push_back(p);
+    const bool closed = line.size() > 3 && std::hypot(line.front().x - line.back().x, line.front().y - line.back().y) <= 1e-3f;
+    if (closed) line.pop_back();
+    if (line.size() < 2) return;
+    const float half = width / 2;
+    const std::size_t count = closed ? line.size() : line.size() - 1;
+    std::vector<Vec2> normal(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const Vec2 d = line[(i + 1) % line.size()] - line[i];
+        normal[i] = Vec2{-d.y, d.x} * (half / std::hypot(d.x, d.y));
+    }
+    // Where two pieces meet: one shared offset, unless the turn is so sharp that
+    // a point would reach far out. Then the joint is rounded instead.
+    std::vector<bool> shared(line.size(), false);
+    std::vector<Vec2> miter(line.size());
+    for (std::size_t v = 0; v < line.size(); ++v) {
+        if (!closed && (v == 0 || v + 1 == line.size())) continue;
+        const Vec2 a = normal[(v + count - 1) % count], b = normal[v % count];
+        const float cosine = (a.x * b.x + a.y * b.y) / (half * half);
+        if (cosine > -0.5f) { shared[v] = true; miter[v] = (a + b) * (1 / (1 + cosine)); }
+        else circle(line[v], half);
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t j = (i + 1) % line.size();
+        const Vec2 a = line[i], b = line[j], na = shared[i] ? miter[i] : normal[i], nb = shared[j] ? miter[j] : normal[i];
+        add({a - na, b - nb, b + nb, a + na});
     }
 }
 void Surface::resize(int width, int height) {

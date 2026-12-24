@@ -21,7 +21,7 @@ Shape shape(Icon icon) {
     case Icon::camera: return {"M6 14h9l4-5h10l4 5h9v25H6z", {{24, 26, 8}}};
     case Icon::habits: return {"M7 24l11 11L41 12", {}};
     case Icon::back: return {"M42 24H8M22 10L8 24l14 14", {}};
-    case Icon::list: return {"M7 13h34M7 24h34M7 35h34", {}};
+    case Icon::list: return {"M6 12h36M6 24h36M6 36h36", {}};
     case Icon::search: return {"M31 31l11 11", {{21, 21, 13}}};
     case Icon::close: return {"M11 11l26 26M37 11L11 37", {}};
     case Icon::resize: return {"M12 12l24 24M36 20v16H20", {}};
@@ -36,7 +36,7 @@ Shape shape(Icon icon) {
     case Icon::check: return {"M8 25l11 11L40 13", {}};
     case Icon::share: return {"M24 30V7M15 15l9-9 9 9M9 26v15h30V26", {}};
     case Icon::trash: return {"M9 13h30M18 13V7h12v6M13 13l2 28h18l2-28", {}};
-    case Icon::more: return {"M10 24h1M23.5 24h1M37 24h1", {}};
+    case Icon::more: return {"M8 24h6M21 24h6M34 24h6", {}};
     case Icon::chevron_up: return {"M9 30l15-15 15 15", {}};
     case Icon::shift: return {"M10 28l14-14 14 14", {}};
     case Icon::erase: return {"M16 11h27v26H16L4 24zM23 18l12 12M35 18L23 30", {}};
@@ -52,6 +52,7 @@ Shape shape(Icon icon) {
 void draw_icon(Canvas& canvas, Icon icon, Rect area, Color color, float line) {
     if (!canvas.visible(area)) return;
     const Shape s = shape(icon);
+    if (icon == Icon::more) line = 6; // three square dots
     const float scale = std::min(area.w, area.h) / 48;
     const Vec2 origin{area.x + (area.w - 48 * scale) / 2, area.y + (area.h - 48 * scale) / 2};
     Path path;

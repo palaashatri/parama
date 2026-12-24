@@ -4,21 +4,23 @@ void Keyboard::build(Frame& f, Rect area, const std::function<void(std::string_v
     constexpr Color kKey = rgb(0x3A3A42), kWhite = rgb(0xffffff);
     f.fill(area, rgb(0x1C1C21));
     f.spot("Keyboard", area); // touches between keys go nowhere
-    const float unit = (area.w - 8) / 10, gap = 3.6f;
+    constexpr float gap = 4;
     auto key = [&](Rect r, std::string_view label, std::string name, float size, Color color, std::function<void()> run) {
         f.fill(r, color);
         if (!label.empty()) f.text_centre(label, r.centre().x, r.centre().y + size * 0.3f, {size, Weight::regular, kWhite});
         f.spot(std::move(name), {r.x - gap / 2, r.y - 3, r.w + gap, r.h + 6}, std::move(run));
     };
     const std::string_view rows[3] = {symbols_ ? "1234567890" : "qwertyuiop", symbols_ ? "@#&*-+()/" : "asdfghjkl", symbols_ ? "!\"':;?=" : "zxcvbnm"};
+    // Where each row of letters begins and how much room it has.
+    const float starts[3] = {4, 25, 61}, ends[3] = {4, 25, 60};
     for (std::size_t row = 0; row < 3; ++row) {
-        const float wide = unit * static_cast<float>(rows[row].size());
-        float x = area.x + (area.w - wide) / 2;
+        const float unit = (area.w - starts[row] - ends[row] + gap) / static_cast<float>(rows[row].size());
+        float x = area.x + starts[row];
         const float y = area.y + 6 + 52 * static_cast<float>(row);
         for (char c : rows[row]) {
             if (shift_ && c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
             const std::string label(1, c);
-            key({x + gap / 2, y, unit - gap, 46}, label, label, 21, kKey, [this, type, label] { type(label); shift_ = false; });
+            key({x, y, unit - gap, 46}, label, label, 21, kKey, [this, type, label] { type(label); shift_ = false; });
             x += unit;
         }
     }

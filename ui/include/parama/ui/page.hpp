@@ -31,6 +31,7 @@ public:
     // A summary for the list of open apps. False if the app has nothing to show.
     virtual bool card(Frame&, Rect) { return false; }
     virtual void crashed() {}              // forget what was not saved
+    virtual std::string saved_note() const { return {}; } // what a crash would keep
     virtual void tick(float) {}            // time passing, even while not shown
     // Seconds until what is shown changes by itself.
     virtual float next_change() const { return std::numeric_limits<float>::infinity(); }
