@@ -1,8 +1,9 @@
 # Security
 
-**Status: PLAN.** None of the protections below exists yet; the kernel only boots.
-PARAMA must not be described as secure until the matching gates in
-[milestones.md](milestones.md) have passed.
+**Status: PLAN on PARAMA itself**, where the kernel only boots. What the interface
+and its build already do on a PC is listed in
+[status.md](status.md#security-on-the-pc-build). PARAMA must not be described as
+secure until the matching gates in [milestones.md](milestones.md) have passed.
 
 ## Goal
 

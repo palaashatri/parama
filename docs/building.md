@@ -89,11 +89,21 @@ bash tools/scripts/preview.sh --hour 21       # at a chosen time
 | Unlock | drag up |
 | App list | drag left, or just type |
 | Move or resize a tile | press and hold it |
+| Move about and choose without a mouse | arrow keys, `Enter` |
+| Quick settings and notifications | drag down from the status bar, or `F6` |
+| Open apps | hold Back, or `F7` |
 | Back, Start | `Esc`, `Home` |
 | Reduce motion, next hour, next wallpaper, lock | `F2`, `F3`, `F4`, `F5` |
+| Phone or monitor, over the same running apps | `F8` |
+| Stop the Notes app, to see a stopped tile | `F9` |
+
+The lock screen asks for no PIN unless one is given with `--pin 2580`.
 
 `bash tools/scripts/test_ui.sh` tests it without a window, under AddressSanitizer and
-UndefinedBehaviorSanitizer. The same program can write its scripted tour as raw frames:
+UndefinedBehaviorSanitizer, then builds it as it is used and proves the protections of
+that build ([status.md](status.md#security-on-the-pc-build)). `--boards FOLDER` writes a
+picture of each designed screen. The same program can write its scripted tours as raw
+frames (`--desktop-tour` for the monitor, at 1440x900):
 
 ```bash
 build/preview/parama-preview --tour 60 | ffmpeg -f rawvideo -pixel_format rgb24 \

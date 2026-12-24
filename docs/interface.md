@@ -2,10 +2,10 @@
 
 How PARAMA looks, moves and behaves on a phone and on a monitor.
 
-**Status:** the toolkit, Start screen, app list, lock screen and wallpapers exist and run
-in a window on a PC ([how to run it](building.md#see-the-start-screen-on-a-pc)). Nothing
-here runs on PARAMA itself yet, no app behind a tile is real, and the desktop shell is
-not started.
+**Status:** the toolkit, both shells, the lock screen, wallpapers and six apps run in
+a window on a PC ([how to run it](building.md#see-the-start-screen-on-a-pc)). Nothing
+here runs on PARAMA itself yet, and what the apps show is sample data
+([status.md](status.md#the-interface-on-a-pc)).
 
 ## Look
 

@@ -70,8 +70,13 @@ jobs:
             build/arm64/kernel.elf
           if-no-files-found: warn
   start-screen:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Both kinds of processor, each running its own build, not a cross build.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Install the compiler and the two libraries it needs
@@ -79,5 +84,5 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang libclang-rt-dev cmake ninja-build pkg-config \
             libfreetype-dev libsdl2-dev
-      - name: Test the toolkit and Start screen
+      - name: Test the toolkit, apps, both shells and the build's protections
         run: bash tools/scripts/test_ui.sh
