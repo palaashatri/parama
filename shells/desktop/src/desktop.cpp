@@ -250,7 +250,7 @@ float Desktop::right_side(Canvas* canvas) const {
     const Device& d = session_.device;
     float right = width_ - 20;
     auto put = [&](std::string_view text, Weight weight) {
-        const TextStyle s{17, weight, kWhite};
+        const TextStyle s{17 * d.text_scale, weight, kWhite};
         right -= font_.width(text, s);
         if (canvas) font_.draw(*canvas, text, right, height_ - 21, s);
         right -= 22;
@@ -267,7 +267,7 @@ Rect Desktop::task_area(std::size_t index) const {
     float total = 0;
     for (const int id : taskbar_) {
         const start::App* a = session_.app(id);
-        widths.push_back(18 + 22 + 10 + (a ? font_.width(a->name, {17, Weight::regular, kWhite}) : 0) + 18);
+        widths.push_back(18 + 22 + 10 + (a ? font_.width(a->name, {17 * session_.device.text_scale, Weight::regular, kWhite}) : 0) + 18);
         total += widths.back() + kTaskGap;
     }
     const float room = std::max(0.0f, right_side(nullptr) - kTaskX - 20);
@@ -349,11 +349,13 @@ void Desktop::draw_window(Canvas& c, Font& font, Window& w, bool current) {
     Canvas inside = c.clipped(content);
     if (Page* page = session_.program(w.app)) page->draw(inside, content);
     else {
-        font.draw(inside, a->name, content.x + 20, content.y + 56, {44, Weight::thin, kWhite, -1});
+        const float scale = session_.device.text_scale;
+        font.draw(inside, a->name, content.x + 20, content.y + 56, {44 * scale, Weight::thin, kWhite, -1});
+        const TextStyle said{18 * scale, Weight::regular, kGrey};
         float y = content.y + 96;
-        for (const auto& line : font.wrap("This app is not built yet.", content.w - 40, 3, {18, Weight::regular, kGrey})) {
-            font.draw(inside, line, content.x + 20, y, {18, Weight::regular, kGrey});
-            y += 25;
+        for (const auto& line : font.wrap("This app is not built yet.", content.w - 40, 3, said)) {
+            font.draw(inside, line, content.x + 20, y, said);
+            y += 25 * scale;
         }
     }
     std::vector<Spot> spots;
@@ -640,7 +642,7 @@ void Desktop::draw(Surface& target, float scale) {
     }
     c.image(wallpaper_, {0, 0});
     if (session_.locked) {
-        const TextStyle time{96, Weight::thin, kWhite}, hint{18, Weight::regular, kWhite};
+        const TextStyle time{96, Weight::thin, kWhite}, hint{18 * d.text_scale, Weight::regular, kWhite};
         const std::string_view text = "Locked. Unlock on the phone.";
         font_.draw(c, d.clock, (width_ - font_.width(d.clock, time)) / 2, height_ * 0.4f, time);
         font_.draw(c, text, (width_ - font_.width(text, hint)) / 2, height_ * 0.4f + 48, hint);

@@ -264,6 +264,32 @@ void test_motion(Font& f) {
     d.desk.set_menu(true); d.desk.advance(kFrame);
     CHECK(!d.desk.moving() && std::isinf(d.desk.next_frame_in()));
 }
+void test_text_size(Font& f) {
+    Desk d(f);
+    d.session.device.reduce_motion = true;
+    preview::sample_windows(d.desk);
+    d.wait(1);
+    const Rect narrow = d.area("Notes, current window");
+    const Surface small = d.shot();
+    d.session.device.text_scale = 1.3f;
+    d.wait(0.2f);
+    CHECK(d.area("Notes, current window").w > narrow.w + 5); // the label still fits its button
+    CHECK(differences(small, d.shot(), {1150, 848, 290, 52}) > 100); // the status items grow too
+}
+void test_restart_shell(Font& f) { // a shell can go away without closing apps
+    preview::Sample sample;
+    start::Session session(preview::sample_apps());
+    sample.install(session);
+    auto desk = std::make_unique<Desktop>(f, session, kWidth, kHeight);
+    desk->open(kNotes);
+    for (int i = 0; i < 60; ++i) desk->advance(kFrame);
+    desk->type("kept");
+    const std::string written = sample.notes().body();
+    desk = std::make_unique<Desktop>(f, session, kWidth, kHeight);
+    desk->adopt();
+    for (int i = 0; i < 60; ++i) desk->advance(kFrame);
+    CHECK((desk->windows() == std::vector<int>{kNotes}) && sample.notes().body() == written && written.ends_with("kept"));
+}
 void test_session(Font& f) {
     Desk d(f);
     preview::sample_windows(d.desk);
@@ -356,6 +382,8 @@ int main(int argc, char** argv) {
     test_content(*font);
     test_menu(*font);
     test_motion(*font);
+    test_text_size(*font);
+    test_restart_shell(*font);
     test_session(*font);
     test_keys(*font);
     test_small_screen(*font);
