@@ -16,7 +16,8 @@
 # Evidence: build/qa/qemu/<config>/run-NN.com1.log and run-NN.png, plus
 # build/qa/qemu/summary.txt (build/qa/qemu-arm64/ for arm64).
 # build/qemu-com1.log is the last x86_64 log (CI artifact).
-# One run per CPU at a time in a checkout; a second one is refused.
+# One run per CPU at a time in a checkout; a second one is refused. A run waits for
+# a build in progress, and builds wait while it takes its copies.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ARCH=x86_64
@@ -43,7 +44,13 @@ case "$ARCH" in
     *) echo "[QEMU][ERROR] Unknown CPU: $ARCH (use x86_64 or arm64)" >&2; exit 2 ;;
 esac
 ISO="${ISO:-$OUT/parama.iso}"
-for bin in "$EMULATOR" python3 cc xorriso flock; do
+# Hold builds off until this run has its own copies, so it never reads files from
+# two builds or one that is half written.
+command -v flock >/dev/null || { echo "[QEMU][ERROR] Missing prerequisite: flock" >&2; exit 2; }
+mkdir -p "$ROOT/build"
+exec 8>"$ROOT/build/.lock"
+flock -s -n 8 || { echo '[QEMU] Waiting for a build to finish'; flock -s 8; }
+for bin in "$EMULATOR" python3 cc xorriso; do
     command -v "$bin" >/dev/null || { echo "[QEMU][ERROR] Missing prerequisite: $bin" >&2; exit 2; }
 done
 [[ -f "$ISO" ]] || { echo "[QEMU][ERROR] Missing ISO: $ISO" >&2; exit 2; }
@@ -95,6 +102,8 @@ if [[ "$ARCH" == arm64 ]]; then
     fi
     CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2" "fault|$FAULT_ISO||--expect-fault")
 fi
+
+exec 8>&- # every file to be booted is now under $QA
 
 {
     echo "PARAMA QEMU boot QA, $ARCH ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
