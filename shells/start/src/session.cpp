@@ -21,6 +21,15 @@ App bounded(App a) {
     return a;
 }
 char lower(char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+// 0 if the name starts with what was typed, 1 if a later word does, -1 if not.
+int rank(std::string_view name, std::string_view typed) {
+    for (std::size_t i = 0; i + typed.size() <= name.size(); ++i) {
+        if (i > 0 && name[i - 1] != ' ') continue;
+        if (std::equal(typed.begin(), typed.end(), name.begin() + static_cast<std::ptrdiff_t>(i), [](char a, char b) { return lower(a) == lower(b); }))
+            return i == 0 ? 0 : 1;
+    }
+    return -1;
+}
 } // namespace
 Session::Session(std::vector<App> apps) {
     for (App& a : apps) if (!app(a.id) && apps_.size() < kMaxApps) apps_.push_back(bounded(std::move(a)));
@@ -128,6 +137,22 @@ float Session::next_change() const {
     float soonest = std::numeric_limits<float>::infinity();
     for (const auto& [id, record] : records_) if (record.page) soonest = std::min(soonest, record.page->next_change());
     return soonest;
+}
+std::vector<Found> Session::search(std::string_view typed) const {
+    std::vector<Found> all;
+    for (int wanted = 0; wanted < 2; ++wanted)
+        for (const App& a : apps_) if (rank(a.name, typed) == wanted) all.push_back({a.id});
+    int things = 0;
+    for (const App& a : apps_) {
+        const auto it = records_.find(a.id);
+        if (it == records_.end() || !it->second.page) continue;
+        for (std::string& thing : it->second.page->contents()) {
+            if (things >= 20 || rank(thing, typed) < 0) continue;
+            ++things;
+            all.push_back({a.id, std::move(thing)});
+        }
+    }
+    return all;
 }
 std::vector<apps::Info> Session::installed() const {
     std::vector<apps::Info> all;

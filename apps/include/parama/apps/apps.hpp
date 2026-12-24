@@ -54,6 +54,7 @@ class Files : public ui::Page {
 public:
     Files();
     bool back() override;
+    ui::Vec2 window_size() const override { return {696, 426}; }
     void type(std::string_view text) override;
     void backspace() override;
     bool card(ui::Frame& f, ui::Rect area) override;
@@ -89,6 +90,7 @@ class Notes : public ui::Page {
 public:
     static constexpr std::size_t kMaxNotes = 200, kMaxTitle = 80, kMaxBody = 20000;
     Notes(policy::Policy& policy, int app);
+    ui::Vec2 window_size() const override { return {636, 386}; }
     void type(std::string_view text) override;
     void backspace() override;
     bool back() override;
@@ -158,6 +160,7 @@ private:
 class Calculator : public ui::Page {
 public:
     void press(std::string_view key); // "0".."9" . C ± % ÷ × − + = ⌫
+    ui::Vec2 window_size() const override { return {316, 436}; }
     std::string entry() const;
     std::string expression() const { return line_; }
     void type(std::string_view text) override;

@@ -8,16 +8,6 @@ namespace {
 constexpr float kHold = 0.45f, kSlop = 9;
 constexpr float kWallpaperEvery = 1.0f / 20;
 constexpr float kEntrance = 0.75f, kOpen = 0.55f, kTurnEvery = 2.1f, kSameTile = 2;
-char lower(char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
-// 0 if the name starts with what was typed, 1 if a later word does, -1 if not.
-int rank(std::string_view name, std::string_view typed) {
-    for (std::size_t i = 0; i + typed.size() <= name.size(); ++i) {
-        if (i > 0 && name[i - 1] != ' ') continue;
-        if (std::equal(typed.begin(), typed.end(), name.begin() + static_cast<std::ptrdiff_t>(i), [](char a, char b) { return lower(a) == lower(b); }))
-            return i == 0 ? 0 : 1;
-    }
-    return -1;
-}
 } // namespace
 
 Shell::Shell(Font& font, std::vector<App> apps, float width, float height)
@@ -32,6 +22,7 @@ void Shell::start() {
     panel_.stiffness = 300; panel_.damping = 32;
     switcher_.stiffness = 300; switcher_.damping = 32;
     session_->attach(font_);
+    session_->locked = true; // it begins on the lock screen
     seen_ = session_->changes();
     rebuild_list();
 }
@@ -49,8 +40,11 @@ void Shell::sync() {
         grid_.remove(id);
         carry_origin_.remove(id);
     }
-    if (open_app_ >= 0 && (!app(open_app_) || app(open_app_)->state == Attention::stopped) && opening_) {
-        // It ended on its own: it leaves the screen at once.
+    const auto ended = [this](int id) {
+        return !app(id) || app(id)->state == Attention::stopped || std::ranges::find(session_->running(), id) == session_->running().end();
+    };
+    if (open_app_ >= 0 && opening_ && ended(open_app_)) {
+        // It stopped, or was closed from the other shell: it leaves at once.
         opening_ = false;
         opened_ = 0;
         open_app_ = -1;
@@ -136,19 +130,7 @@ void Shell::rebuild_list() {
     std::vector<const App*> apps;
     for (const App& a : session_->apps()) apps.push_back(&a);
     if (!search_.empty()) {
-        // Names that begin with what was typed, then names with a word that does.
-        for (int wanted = 0; wanted < 2; ++wanted)
-            for (const App* a : apps) if (rank(a->name, search_) == wanted) add({.app = a->id});
-        int found = 0;
-        for (const App* a : apps) {
-            const Page* page = session_->program(a->id);
-            if (!page) continue;
-            for (std::string& thing : page->contents()) {
-                if (found >= 20 || rank(thing, search_) < 0) continue;
-                ++found;
-                add({.app = a->id, .title = std::move(thing)});
-            }
-        }
+        for (Found& found : session_->search(search_)) add({.app = found.app, .title = std::move(found.thing)});
     } else if (order_ == Order::name) {
         char last = 0;
         for (const App* a : apps) {
@@ -262,6 +244,7 @@ void Shell::unlock() {
         return;
     }
     unlock_.target = 1;
+    session_->locked = false;
     enter_start();
 }
 void Shell::attempt_pin() {
@@ -271,6 +254,7 @@ void Shell::attempt_pin() {
     wrong_pin_ = result == policy::Attempt::wrong;
     if (result == policy::Attempt::right) {
         asking_pin_ = false;
+        session_->locked = false;
         unlock_.target = 1;
         if (device().reduce_motion) unlock_.jump(1);
         enter_start();
@@ -367,6 +351,7 @@ void Shell::lock() {
     typing_ = false;
     asking_pin_ = false;
     pin_.clear();
+    session_->locked = true;
     focus_ = -1;
     panel_.target = switcher_.target = 0;
     panel_.jump(0); switcher_.jump(0);

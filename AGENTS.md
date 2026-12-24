@@ -54,15 +54,17 @@ kernel/                 shared kernel code
 include/parama/abi/     contracts shared between processes
 ui/                     the toolkit: drawing, text, icons, motion
 shells/start/           Start screen, app list, lock screen and wallpapers
+shells/desktop/         windows, taskbar and Start menu for a monitor
+apps/                   settings, files, notes, clock, calculator, photos
+services/app-policy/    what each app may use, and the PIN's delays
 third_party/            outside code and data, each with its licence
 toolchain/              cross-compiler settings, one file per CPU
 tools/scripts, tests    building, packaging and testing
-tools/preview/          runs the Start screen in a window on a PC
+tools/preview/          runs both shells in a window on a PC
 docs/                   the design
 
 Planned: kernel/core/{scheduler,capabilities,ipc}, lib/libparama,
-services/{init,drivers,assets,compositor,app-policy,linux-layer},
-shells/desktop, apps
+services/{init,drivers,assets,compositor,linux-layer}
 ```
 
 Create a planned folder only together with something in it that builds and is

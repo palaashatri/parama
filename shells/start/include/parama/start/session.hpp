@@ -27,6 +27,13 @@ struct App {
     bool quiet = false;   // the count shows on the lock screen, not on the tile
     std::string saved = {}; // for a stopped app: what was kept
 };
+// Keys that move a highlight and choose, for use without touch.
+enum class Key { up, down, left, right, enter };
+// Something a search found: an app, or a thing inside one.
+struct Found {
+    int app = -1;
+    std::string thing = {};
+};
 struct Notice {
     int app = 0;
     std::string title, body, time;
@@ -67,6 +74,10 @@ public:
     void clear_notices();
 
     void advance(float seconds);
+    // Apps whose name begins with what was typed, then those with a later word
+    // that does, then things inside apps.
+    std::vector<Found> search(std::string_view typed) const;
+    bool locked = false; // set by the phone's lock screen; apps cannot reach it
     // Seconds until a program changes something by itself.
     float next_change() const;
 

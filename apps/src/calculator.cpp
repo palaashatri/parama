@@ -107,7 +107,7 @@ void Calculator::type(std::string_view text) {
     }
 }
 void Calculator::build(Frame& f, Rect area) {
-    const bool phone = area.h >= 700;
+    const bool phone = area.h >= 700 && area.w < 560; // a large window keeps the small keys
     const Color white = rgb(0xffffff), grey = rgb(0xa9a9b2), dark = rgb(0x1C1C21), mid = rgb(0x2A2A31), accent = f.device().accent;
     const float key_h = phone ? 92 : 50, gap_y = phone ? 4 : 3, side = phone ? 4 : 3;
     const float pad_top = area.bottom() - side - 5 * key_h - 4 * gap_y - (phone ? 0 : 0);
@@ -132,7 +132,7 @@ void Calculator::build(Frame& f, Rect area) {
             if (column == 3) fill = accent;
             if (key == "=") { fill = white; ink = rgb(0x000000); }
             f.fill(r, fill);
-            if (key == "⌫") { const float size = phone ? 40 : 28; f.icon(Icon::erase, {r.centre().x - size / 2, r.centre().y - size / 2, size, size}, ink); }
+            if (key == "⌫") f.icon(Icon::erase, {r.centre().x - 20, r.centre().y - 20, 40, 40}, ink);
             else f.text_centre(key, r.centre().x, r.centre().y + 9.6f, {32, Weight::light, ink});
             f.spot(key, r, [this, key] { press(key); });
         }

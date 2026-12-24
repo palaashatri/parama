@@ -68,4 +68,16 @@ void sample_layout(Shell& s) {
     s.pin(kSettings, Size::small);
     s.pin(kPhotos, Size::wide);
 }
+void sample_desktop(parama::desktop::Desktop& d) {
+    d.pin(kPhone, Size::medium);
+    d.pin(kMessages, Size::medium);
+    d.pin(kCalendar, Size::wide);
+    for (const int id : {kPhotos, kBrowser, kSettings, kCamera, kFiles, kNotes, kClock, kCalculator}) d.pin(id, Size::small);
+}
+void sample_windows(parama::desktop::Desktop& d) {
+    d.open(kFiles, {70, 60, 700, 470});
+    d.open(kNotes, {400, 372, 640, 430});
+    d.open(kCalculator, {1080, 80, 320, 480});
+    d.open(kNotes);
+}
 } // namespace preview

@@ -17,7 +17,6 @@
 namespace parama::start {
 enum class View { lock, start, list, app, panel, switcher };
 enum class Order { name, recent, use }; // how the app list is sorted
-enum class Key { up, down, left, right, enter };
 using ui::Element;
 
 class Shell {

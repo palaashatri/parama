@@ -6,12 +6,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <memory>
 #include <string>
 #include "sample.hpp"
 using namespace parama;
 using namespace parama::start;
 namespace {
-constexpr float kWidth = 390, kHeight = 844;
+constexpr float kWidth = 390, kHeight = 844, kWide = 1440, kTall = 900;
 std::vector<std::uint8_t> read_file(const char* path) {
     std::vector<std::uint8_t> bytes;
     if (std::FILE* f = std::fopen(path, "rb")) {
@@ -96,6 +97,70 @@ int tour(Shell& s, float scale, int rate) {
     }
     return 0;
 }
+// Raw RGB, one frame, for the tours.
+bool write_frame(const ui::Surface& frame, std::vector<std::uint8_t>& out) {
+    out.clear();
+    for (const std::uint32_t p : frame.pixels()) for (int shift : {16, 8, 0}) out.push_back(static_cast<std::uint8_t>(p >> shift));
+    return std::fwrite(out.data(), 1, out.size(), stdout) == out.size();
+}
+// The monitor: open windows, move and resize one, type, minimise, search.
+int desktop_tour(ui::Font& font, float scale, int rate) {
+    preview::Sample sample;
+    Session session(preview::sample_apps());
+    sample.install(session);
+    parama::desktop::Desktop desk(font, session, kWide, kTall);
+    preview::sample_desktop(desk);
+    ui::Surface frame;
+    std::vector<std::uint8_t> out;
+    float now = 0;
+    bool ok = true;
+    auto run = [&](float seconds) {
+        for (const float end = now + seconds; now < end && ok; now += 1.0f / static_cast<float>(rate)) {
+            desk.advance(1.0f / static_cast<float>(rate));
+            desk.draw(frame, scale);
+            ok = write_frame(frame, out);
+        }
+    };
+    auto click = [&](ui::Vec2 at) { desk.pointer_down(at); run(0.1f); desk.pointer_up(); run(0.6f); };
+    auto press = [&](std::string_view name) {
+        for (const ui::Element& e : desk.elements()) if (e.name == name) { click(e.area.centre()); return; }
+        std::fprintf(stderr, "Nothing called %.*s on the screen\n", static_cast<int>(name.size()), name.data());
+    };
+    auto drag = [&](ui::Vec2 from, ui::Vec2 to) {
+        desk.pointer_down(from);
+        const int steps = rate * 4 / 5;
+        for (int i = 1; i <= steps; ++i) {
+            desk.pointer_move(from + (to - from) * ui::ease_in_out(static_cast<float>(i) / static_cast<float>(steps)));
+            run(1.0f / static_cast<float>(rate));
+        }
+        desk.pointer_up();
+        run(0.5f);
+    };
+    run(1.5f);
+    press("Start");
+    run(3.5f); // the tiles take turns
+    press("Files tile");
+    press("Start");
+    press("Notes tile");
+    for (const char* c : {" ", "a", "n", "d", " ", "c", "h", "a", "r", "g", "e", "r"}) { desk.type(c); run(0.08f); }
+    press("Start");
+    for (const char* c : {"c", "a", "l", "c"}) { desk.type(c); run(0.2f); }
+    desk.type("\n");
+    run(0.8f);
+    for (const char* key : {"7", "×", "6", "="}) press(key);
+    const ui::Rect calc = desk.frame(preview::kCalculator);
+    drag({calc.x + 60, calc.y + 20}, {1160, 100});
+    const ui::Rect files = desk.frame(preview::kFiles);
+    drag({files.right() - 6, files.bottom() - 6}, {files.right() + 130, files.bottom() + 60});
+    press("Maximise Files");
+    run(0.5f);
+    press("Restore Files");
+    press("Minimise Files");
+    press("Files, minimised");
+    press("Close Calculator");
+    run(1.5f);
+    return ok ? 0 : 1;
+}
 // ---- pictures of each screen on the design boards
 struct Boards {
     ui::Font& font;
@@ -124,6 +189,9 @@ struct Boards {
     void save(Shell& s, const char* name) {
         ui::Surface frame;
         s.draw(frame, scale);
+        save(frame, name);
+    }
+    void save(const ui::Surface& frame, const char* name) {
         std::FILE* f = std::fopen((folder + "/" + name + ".ppm").c_str(), "wb");
         if (!f) { ok = false; return; }
         std::fprintf(f, "P6\n%d %d\n255\n", frame.width(), frame.height());
@@ -136,7 +204,22 @@ struct Boards {
         p.wait(0.5f);
         save(p.shell, name);
     }
+    template <typename Do> void desktop_shot(const char* name, Do steps) {
+        preview::Sample sample;
+        Session session(preview::sample_apps());
+        sample.install(session);
+        parama::desktop::Desktop desk(font, session, kWide, kTall);
+        preview::sample_desktop(desk);
+        preview::sample_windows(desk);
+        steps(desk);
+        for (float t = 0; t < 1.5f; t += 1.0f / 60) desk.advance(1.0f / 60);
+        ui::Surface frame;
+        desk.draw(frame, scale);
+        save(frame, name);
+    }
     int all() {
+        desktop_shot("Desktop", [](parama::desktop::Desktop&) {});
+        desktop_shot("DesktopStart", [](parama::desktop::Desktop& d) { d.set_menu(true); });
         shot("Lock", [](Phone&) {});
         shot("Main", [](Phone& p) { p.unlock(); });
         shot("Apps", [](Phone& p) { p.unlock(); p.tap("All apps"); });
@@ -161,17 +244,30 @@ struct Boards {
         return ok ? 0 : 1;
     }
 };
-int window(Shell& s, float scale, float fixed_hour) {
+int window(ui::Font& font, Shell& s, float scale, float fixed_hour) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { std::fprintf(stderr, "No display: %s\n", SDL_GetError()); return 1; }
     SDL_Window* win = SDL_CreateWindow("PARAMA", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, static_cast<int>(kWidth * scale), static_cast<int>(kHeight * scale), 0);
     SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : nullptr;
-    SDL_Texture* tex = ren ? SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(kWidth * scale), static_cast<int>(kHeight * scale)) : nullptr;
+    SDL_Texture* tex = nullptr;
+    // F8 gives the same session a monitor: the desktop shell, over the same apps.
+    std::unique_ptr<parama::desktop::Desktop> desk;
+    bool wide = false;
+    auto resize = [&] {
+        const int w = static_cast<int>((wide ? kWide : kWidth) * scale), h = static_cast<int>((wide ? kTall : kHeight) * scale);
+        SDL_SetWindowSize(win, w, h);
+        SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        if (tex) SDL_DestroyTexture(tex);
+        tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+    };
+    if (ren) resize();
     if (!tex) { std::fprintf(stderr, "Could not open the window: %s\n", SDL_GetError()); SDL_Quit(); return 1; }
     ui::Surface frame;
     bool running = true, reduced = false;
     int scene = 0;
     auto last = std::chrono::steady_clock::now();
     auto point = [scale](int x, int y) { return ui::Vec2{static_cast<float>(x) / scale, static_cast<float>(y) / scale}; };
+    // Both shells take the same touches and keys.
+    auto send = [&](auto&& to) { if (wide) to(*desk); else to(s); };
     while (running) {
         const std::time_t t = std::time(nullptr);
         const std::tm* local = std::localtime(&t);
@@ -179,40 +275,57 @@ int window(Shell& s, float scale, float fixed_hour) {
         std::strftime(date, sizeof date, "%A, %d %B", local);
         set_clock(s, fixed_hour >= 0 ? fixed_hour : static_cast<float>(local->tm_hour) + static_cast<float>(local->tm_min) / 60 + 0.001f, date);
         SDL_Event e;
-        const float wait = s.next_frame_in();
+        const float wait = wide ? desk->next_frame_in() : s.next_frame_in();
         if (wait > 0) SDL_WaitEventTimeout(nullptr, static_cast<int>(std::min(wait, 1.0f) * 1000));
         while (SDL_PollEvent(&e)) {
             switch (e.type) {
             case SDL_QUIT: running = false; break;
-            case SDL_MOUSEBUTTONDOWN: if (e.button.button == SDL_BUTTON_LEFT) s.pointer_down(point(e.button.x, e.button.y)); break;
-            case SDL_MOUSEMOTION: if (e.motion.state & SDL_BUTTON_LMASK) s.pointer_move(point(e.motion.x, e.motion.y)); break;
-            case SDL_MOUSEBUTTONUP: if (e.button.button == SDL_BUTTON_LEFT) s.pointer_up(); break;
-            case SDL_WINDOWEVENT: if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) s.pointer_cancel(); break;
-            case SDL_TEXTINPUT: s.type(e.text.text); break;
-            case SDL_KEYDOWN:
-                if (e.key.keysym.sym == SDLK_ESCAPE) s.back();
-                else if (e.key.keysym.sym == SDLK_HOME) s.home();
-                else if (e.key.keysym.sym == SDLK_BACKSPACE) s.backspace();
-                else if (e.key.keysym.sym == SDLK_UP) s.key(Key::up);
-                else if (e.key.keysym.sym == SDLK_DOWN) s.key(Key::down);
-                else if (e.key.keysym.sym == SDLK_LEFT) s.key(Key::left);
-                else if (e.key.keysym.sym == SDLK_RIGHT) s.key(Key::right);
-                else if (e.key.keysym.sym == SDLK_RETURN) s.key(Key::enter);
-                else if (e.key.keysym.sym == SDLK_F6) s.open_panel();
-                else if (e.key.keysym.sym == SDLK_F7) s.open_switcher();
-                else if (e.key.keysym.sym == SDLK_F9) s.session().crash(preview::kNotes);
-                else if (e.key.keysym.sym == SDLK_F2) s.set_reduce_motion(reduced = !reduced);
-                else if (e.key.keysym.sym == SDLK_F5) s.lock();
-                else if (e.key.keysym.sym == SDLK_F4) s.set_scene(static_cast<Scene>(scene = (scene + 1) % kScenes));
-                else if (e.key.keysym.sym == SDLK_F3) fixed_hour = (fixed_hour < 0 ? 18 : fixed_hour) + 1 >= 24 ? 0 : (fixed_hour < 0 ? 18 : fixed_hour) + 1;
+            case SDL_MOUSEBUTTONDOWN: if (e.button.button == SDL_BUTTON_LEFT) send([&](auto& to) { to.pointer_down(point(e.button.x, e.button.y)); }); break;
+            case SDL_MOUSEMOTION: if (e.motion.state & SDL_BUTTON_LMASK) send([&](auto& to) { to.pointer_move(point(e.motion.x, e.motion.y)); }); break;
+            case SDL_MOUSEBUTTONUP: if (e.button.button == SDL_BUTTON_LEFT) send([](auto& to) { to.pointer_up(); }); break;
+            case SDL_WINDOWEVENT: if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) send([](auto& to) { to.pointer_cancel(); }); break;
+            case SDL_TEXTINPUT: send([&](auto& to) { to.type(e.text.text); }); break;
+            case SDL_KEYDOWN: {
+                const SDL_Keycode k = e.key.keysym.sym;
+                if (k == SDLK_ESCAPE) send([](auto& to) { to.back(); });
+                else if (k == SDLK_BACKSPACE) send([](auto& to) { to.backspace(); });
+                else if (k == SDLK_UP) send([](auto& to) { to.key(Key::up); });
+                else if (k == SDLK_DOWN) send([](auto& to) { to.key(Key::down); });
+                else if (k == SDLK_LEFT) send([](auto& to) { to.key(Key::left); });
+                else if (k == SDLK_RIGHT) send([](auto& to) { to.key(Key::right); });
+                else if (k == SDLK_RETURN) { if (wide && desk->menu()) desk->key(Key::enter); else send([](auto& to) { to.key(Key::enter); }); }
+                else if (k == SDLK_HOME) { if (wide) desk->set_menu(!desk->menu()); else s.home(); }
+                else if (k == SDLK_F2) s.set_reduce_motion(reduced = !reduced);
+                else if (k == SDLK_F3) fixed_hour = (fixed_hour < 0 ? 18 : fixed_hour) + 1 >= 24 ? 0 : (fixed_hour < 0 ? 18 : fixed_hour) + 1;
+                else if (k == SDLK_F4) s.set_scene(static_cast<Scene>(scene = (scene + 1) % kScenes));
+                else if (k == SDLK_F5) s.lock();
+                else if (k == SDLK_F6 && !wide) s.open_panel();
+                else if (k == SDLK_F7 && !wide) s.open_switcher();
+                else if (k == SDLK_F9) s.session().crash(preview::kNotes);
+                else if (k == SDLK_F8) {
+                    send([](auto& to) { to.pointer_cancel(); });
+                    wide = !wide;
+                    if (wide) {
+                        if (!desk) {
+                            desk = std::make_unique<parama::desktop::Desktop>(font, s.session(), kWide, kTall);
+                            preview::sample_desktop(*desk);
+                        }
+                        desk->adopt();
+                    }
+                    resize();
+                    if (!tex) running = false;
+                }
                 break;
+            }
             default: break;
             }
         }
+        if (!running) break;
         const auto now = std::chrono::steady_clock::now();
-        s.advance(std::chrono::duration<float>(now - last).count());
+        const float passed = std::chrono::duration<float>(now - last).count();
         last = now;
-        s.draw(frame, scale);
+        if (wide) { desk->advance(passed); desk->draw(frame, scale); }
+        else { s.advance(passed); s.draw(frame, scale); }
         SDL_UpdateTexture(tex, nullptr, frame.pixels().data(), frame.width() * 4);
         SDL_RenderCopy(ren, tex, nullptr, nullptr);
         SDL_RenderPresent(ren);
@@ -226,6 +339,7 @@ int main(int argc, char** argv) {
     float scale = 1, hour = -1;
     int rate = 0;
     const char* boards = nullptr;
+    bool monitor = false;
     std::string pin;
     for (int i = 1; i < argc; ++i) {
         const auto value = [&] { return i + 1 < argc ? argv[++i] : ""; };
@@ -235,10 +349,11 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--boards") == 0) boards = value();
         else if (std::strcmp(argv[i], "--pin") == 0) pin = value();
         else if (std::strcmp(argv[i], "--tour") == 0) rate = std::clamp(std::atoi(value()), 1, 240);
+        else if (std::strcmp(argv[i], "--desktop-tour") == 0) { rate = std::clamp(std::atoi(value()), 1, 240); monitor = true; }
         else {
-            std::fprintf(stderr, "Usage: %s [--scale N] [--hour 0-24] [--font FILE] [--pin DIGITS] [--tour FRAMES_PER_SECOND] [--boards FOLDER]\n"
+            std::fprintf(stderr, "Usage: %s [--scale N] [--hour 0-24] [--font FILE] [--pin DIGITS] [--tour FRAMES_PER_SECOND] [--desktop-tour FRAMES_PER_SECOND] [--boards FOLDER]\n"
                                  "Mouse: tap, drag, hold. Type to search. Arrows and Enter: move and choose. Esc: back. Home: Start.\n"
-                                 "F2: reduce motion. F3: next hour. F4: next wallpaper. F5: lock. F6: quick panel. F7: open apps. F9: stop Notes.\n", argv[0]);
+                                 "F2: reduce motion. F3: next hour. F4: next wallpaper. F5: lock. F6: quick panel. F7: open apps. F8: phone or monitor. F9: stop Notes.\n", argv[0]);
             return 2;
         }
     }
@@ -246,6 +361,7 @@ int main(int argc, char** argv) {
     const auto font = ui::Font::open(bytes);
     if (!font) { std::fprintf(stderr, "Could not read the font %s; run this from the repository\n", font_path); return 1; }
     if (boards) return Boards{*font, boards, scale}.all();
+    if (monitor) return desktop_tour(*font, scale, rate);
     preview::Sample sample; // the programs outlive the session
     Shell shell(*font, preview::sample_apps(), kWidth, kHeight);
     preview::sample_layout(shell);
@@ -253,5 +369,5 @@ int main(int argc, char** argv) {
     // The preview's PIN is only for trying the lock screen.
     policy::Guard guard([pin](std::string_view typed) { return typed == pin; });
     if (!pin.empty()) shell.set_guard(&guard, static_cast<std::uint32_t>(std::time(nullptr)));
-    return rate > 0 ? tour(shell, scale, rate) : window(shell, scale, hour);
+    return rate > 0 ? tour(shell, scale, rate) : window(*font, shell, scale, hour);
 }

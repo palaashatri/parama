@@ -14,3 +14,4 @@ FONT=third_party/sofia-sans/SofiaSans.ttf
 ./build/preview-checked/policy-test
 ./build/preview-checked/apps-test "$FONT"
 ./build/preview-checked/start-test "$FONT" "${1:-4000}"
+./build/preview-checked/desktop-test "$FONT"

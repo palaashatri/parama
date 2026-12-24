@@ -32,6 +32,8 @@ public:
     virtual bool card(Frame&, Rect) { return false; }
     virtual void crashed() {}              // forget what was not saved
     virtual std::string saved_note() const { return {}; } // what a crash would keep
+    // How large a window this app would like on a monitor, without its frame.
+    virtual Vec2 window_size() const { return {390, 600}; }
     virtual void tick(float) {}            // time passing, even while not shown
     // Seconds until what is shown changes by itself.
     virtual float next_change() const { return std::numeric_limits<float>::infinity(); }
