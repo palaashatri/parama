@@ -166,11 +166,48 @@ void test_keyboard(Font& font) {
     CHECK(p.text == "hi Aa\n");
 }
 } // namespace
+// Scaling a picture to a rectangle: the quick way draws what the general way does.
+void test_stretch() {
+    Surface source(13, 9);
+    for (int y = 0; y < 9; ++y)
+        for (int x = 0; x < 13; ++x) source.row(y)[x] = 0xff000000u | static_cast<std::uint32_t>(x * 19) << 16 | static_cast<std::uint32_t>(y * 27) << 8 | static_cast<std::uint32_t>((x + y) % 2 * 200);
+    const auto apart = [](const Surface& a, const Surface& b) {
+        int most = 0;
+        for (std::size_t i = 0; i < a.pixels().size(); ++i)
+            for (const int shift : {0, 8, 16, 24})
+                most = std::max(most, std::abs(static_cast<int>(a.pixels()[i] >> shift & 255) - static_cast<int>(b.pixels()[i] >> shift & 255)));
+        return most;
+    };
+    for (const float scale : {1.0f, 2.0f}) {
+        for (const Rect r : {Rect{4, 6, 40, 30}, Rect{0, 0, 13, 9}, Rect{2, 2, 7, 5}, Rect{-10, -8, 90, 70}}) {
+            Surface one(64, 48), other(64, 48);
+            Canvas a(one, scale), b(other, scale);
+            a.stretch(source, r);
+            b.project(source, {{{r.x, r.y}, {r.right(), r.y}, {r.right(), r.bottom()}, {r.x, r.bottom()}}});
+            CHECK(apart(one, other) <= 3);
+            Canvas clip = Canvas(one, scale).clipped({1, 1, 6, 5});
+            Surface before = one;
+            clip.stretch(source, {0, 0, 50, 40});
+            for (int y = 0; y < 48; ++y)
+                for (int x = 0; x < 64; ++x)
+                    if (x >= static_cast<int>(7 * scale) + 1 || y >= static_cast<int>(6 * scale) + 1) CHECK(one.row(y)[x] == before.row(y)[x]);
+        }
+    }
+    // Nothing to draw, or nonsense: the target is left alone.
+    Surface target(16, 16), blank(16, 16);
+    Canvas c(target);
+    c.stretch(Surface(), {0, 0, 16, 16});
+    for (const Rect r : {Rect{0, 0, 0, 5}, Rect{0, 0, -4, -4}, Rect{100, 100, 5, 5}, Rect{-1e9f, 0, 5, 5}, Rect{0, 0, std::nanf(""), 4}}) c.stretch(source, r);
+    CHECK(apart(target, blank) == 0);
+    c.stretch(source, {-1e7f, -1e7f, 2e7f, 2e7f}); // far larger than the target
+    CHECK(target.row(8)[8] >> 24 == 255);
+}
 int main(int argc, char** argv) {
     const auto bytes = read_bytes(argc > 1 ? argv[1] : "third_party/sofia-sans/SofiaSans.ttf");
     const auto font = Font::open(bytes);
     if (!font) { std::printf("FAIL no font\n"); return 1; }
     test_outline();
+    test_stretch();
     test_stroke();
     test_picture(*font);
     test_page(*font);

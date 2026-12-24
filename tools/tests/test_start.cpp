@@ -957,6 +957,20 @@ void measure(ui::Font& f, float scale) {
     p.shell.pointer_up(); p.wait(1); p.shell.home(); p.wait(1);
     p.shell.pointer_down(p.find("Phone").centre()); p.wait(0.05f); p.shell.pointer_up();
     run("opening an app", [&](int i) { if (i == 60) p.shell.back(); });
+    // The apps that draw a new picture every frame or two.
+    auto open = [&](int id) { p.shell.home(); p.wait(1); p.shell.session().ask_to_open(id); p.wait(1.5f); };
+    open(preview::kCamera);
+    run("camera viewfinder", [](int) {});
+    open(preview::kVideos);
+    p.sample.videos().show("Sunrise");
+    run("video playing", [](int) {});
+    open(preview::kMusic);
+    p.sample.music().play(0);
+    p.sample.music().show(p.sample.music().contents().front());
+    run("music playing", [](int) {});
+    open(preview::kMessages);
+    p.sample.messages().show("Meera");
+    run("a conversation", [](int) {});
 }
 } // namespace
 int main(int argc, char** argv) {

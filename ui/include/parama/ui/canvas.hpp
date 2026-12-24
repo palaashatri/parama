@@ -39,6 +39,8 @@ public:
     // An alpha mask positioned in pixels, used for glyphs.
     void mask(int px, int py, int width, int height, const std::uint8_t* alpha, Color color);
     void image(const Surface& source, Vec2 at, float opacity = 1);
+    // Scaled to fill an upright rectangle; far cheaper than project().
+    void stretch(const Surface& source, Rect area);
     void project(const Surface& source, const Quad& corners, float opacity = 1, float brightness = 1);
     Vec2 to_pixels(Vec2 p) const { return {origin_.x + p.x * scale_, origin_.y + p.y * scale_}; }
 private:

@@ -26,7 +26,7 @@ void Photos::draw_photo(Frame& f, Rect area, const Photo& photo) const {
     const float k = std::max(area.w / static_cast<float>(s.width()), area.h / static_cast<float>(s.height()));
     const float w = static_cast<float>(s.width()) * k, h = static_cast<float>(s.height()) * k;
     const float x = area.centre().x - w / 2, y = area.centre().y - h / 2;
-    c->project(s, {{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}});
+    c->stretch(s, {x, y, w, h});
 }
 void Photos::add(std::shared_ptr<const Surface> picture) {
     if (!picture || picture->width() <= 0 || picture->height() <= 0) return;

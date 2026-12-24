@@ -121,7 +121,7 @@ void draw_surface(ui::Frame& f, const ui::Surface& s, ui::Rect area) {
     const float k = std::min(area.w / static_cast<float>(s.width()), area.h / static_cast<float>(s.height()));
     const float w = static_cast<float>(s.width()) * k, h = static_cast<float>(s.height()) * k;
     const ui::Rect r{area.centre().x - w / 2, area.centre().y - h / 2, w, h};
-    canvas->project(s, {{{r.x, r.y}, {r.right(), r.y}, {r.right(), r.bottom()}, {r.x, r.bottom()}}});
+    canvas->stretch(s, r);
 }
 std::string minutes(float seconds) {
     const int all = static_cast<int>(std::max(0.0f, seconds) + 0.01f);

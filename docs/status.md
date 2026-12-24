@@ -46,7 +46,7 @@ and nothing has run on a phone or a touchscreen.
 The screens follow the owner's design canvas: 13 phone screens at 390x844 and two
 desktop screens at 1440x900. `parama-preview --boards` renders all 15, and they
 were compared with the canvas by eye. Where they differ on purpose: the app list
-and Start menu also list Browser; the app list has a control to sort by name,
+and Start menu also list Browser, Music and Videos; the app list has a control to sort by name,
 recent use or most used; the quick panel opens from the status bar and the open
 apps from holding Back or a swipe; Settings can put the three buttons away; the desktop's Notes window has a "New note" button; and
 `Tickets.pdf`, which one canvas screen shows and another does not, is left out.
@@ -69,14 +69,27 @@ apps from holding Back or a swipe; Settings can put the three buttons away; the 
 | Desktop: windows, taskbar, Start menu, search | desktop `test_board`, `test_windows`, `test_menu` |
 | One app, one process: switching shells never restarts it | desktop `test_one_instance`, `test_restart_shell`, `test_back_to_phone` |
 | Keyboard, pointer, larger text, names for screen readers | `test_keyboard_focus`, `test_text_size`, desktop `test_keys`, `test_text_size` |
+| Phone and Messages over a line the machine hands in; names only with contacts access | `comms-test`, `test_new_apps` |
+| Calendar: months, events, today | `organiser-test` |
+| Camera holds access only while allowed; a picture arrives in Photos | `organiser-test`, `test_new_apps` |
+| Music plays WAV, goes on with the screen off, stops when closed or removed | `media-test`, `test_new_apps`, desktop `test_sound` |
+| Videos plays uncompressed Y4M and pauses when not seen | `media-test`, `test_new_apps` |
+| WAV and Y4M readers refuse damaged and oversized files | `media-test`, under the sanitizers |
 
 What is not real:
 
-- Tiles, messages, files, notes and photos are sample data. Nothing is stored:
-  everything is lost when the program ends.
-- Wi-Fi, Bluetooth, flight mode, brightness and volume change only what the
-  interface shows. No radio or screen is driven.
-- Android apps are only a label. There is no browser, camera or telephone.
+- Tiles, messages, events, files, notes and photos are sample data. Nothing is
+  stored: everything is lost when the program ends.
+- **PARAMA cannot be anyone's only phone, and nothing here can make an emergency
+  call.** There is no modem. Phone and Messages talk to a practice line that
+  answers its own calls and replies to its own texts, and the screens say so.
+- There is no camera. The Camera app sees a drawn test picture and says so.
+- Sound comes out of the PC, through SDL. Music reads 16-bit WAV only and Videos
+  reads YUV4MPEG2 only, without sound: there is no MP3, AAC or video codec.
+- Wi-Fi, Bluetooth, flight mode, brightness and ringer volume change only what
+  the interface shows. No radio or screen is driven. Nothing rings aloud.
+- Android apps are only a label. There is no browser: the engine is still to be
+  chosen ([milestones.md](milestones.md), M15).
 - Text is not kerned or shaped (no HarfBuzz yet), so Hindi and similar scripts
   would not read correctly. No screen reader exists to read the names.
 - Stopping the live wallpaper when the screen is off or in battery saver has code
@@ -94,9 +107,16 @@ Release build.
 | Resting, live wallpaper | 1.3 to 2.2 ms | 5.6 to 7.8 ms |
 | Scrolling | 1.5 to 1.7 ms | 9.0 to 9.4 ms |
 | Opening an app | 1.8 to 1.9 ms | 7.2 to 8.3 ms |
+| Camera viewfinder | 1.4 to 2.1 ms | 3.6 to 5.8 ms |
+| Video playing | 0.7 to 0.8 ms | 2.3 to 4.3 ms |
+| Music playing | 0.4 to 0.5 ms | 1.2 to 2.7 ms |
+| A conversation | 0.2 ms | 0.6 to 1.3 ms |
 
-The budgets are 2.5 ms and 12 ms. These are not phone figures. On a loaded machine
-the same build has measured up to 13 ms for scrolling at 780x1688.
+The budgets are 2.5 ms and 12 ms. These are not phone figures, and they move with
+the machine. The first four rows are from before the apps below them existed.
+Measured again with those apps in, the same server gave medians of five runs from
+0.9 to 2.4 ms and 4 to 12 ms for those four, with single runs up to 3.1 and 16 ms.
+The build from before the apps, run turn about with it, spread as widely.
 
 ## Security on the PC build
 

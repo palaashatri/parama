@@ -245,6 +245,43 @@ void Canvas::image(const Surface& source, Vec2 at, float opacity) {
         } else for (int x = x0; x < x1; ++x) over(out[x], scale_pixel(in[x], k));
     }
 }
+void Canvas::stretch(const Surface& source, Rect area) {
+    if (source.width() <= 0 || source.height() <= 0) return;
+    const Vec2 a = to_pixels({area.x, area.y}), b = to_pixels({area.x + area.w, area.y + area.h});
+    const float w = b.x - a.x, h = b.y - a.y;
+    constexpr float most = 1e8f; // past this, or not a number, is nonsense
+    if (!(w > 0.5f && h > 0.5f && w < most && h < most && std::fabs(a.x) < most && std::fabs(a.y) < most)) return;
+    const int x0 = std::max(left_, down(a.x + 0.5f)), x1 = std::min(right_, down(b.x + 0.5f));
+    const int y0 = std::max(top_, down(a.y + 0.5f)), y1 = std::min(bottom_, down(b.y + 0.5f));
+    if (x1 <= x0 || y1 <= y0) return;
+    // Which two source lines a target line mixes, and how much of the second.
+    struct Take { int at, next; std::uint32_t part; };
+    const auto take = [](int pixel, float from, float size, int count) {
+        const float s = std::clamp((static_cast<float>(pixel) + 0.5f - from) / size * static_cast<float>(count) - 0.5f, 0.0f, static_cast<float>(count - 1));
+        const int i = static_cast<int>(s);
+        return Take{i, std::min(i + 1, count - 1), static_cast<std::uint32_t>((s - static_cast<float>(i)) * 256)};
+    };
+    const auto mix_pixels = [](std::uint32_t p, std::uint32_t q, std::uint32_t part) {
+        return p == q ? p : scale_pixel(p, 256 - part) + scale_pixel(q, part);
+    };
+    std::vector<Take> across; // the same for every line, so worked out once
+    across.reserve(static_cast<std::size_t>(x1 - x0));
+    for (int x = x0; x < x1; ++x) across.push_back(take(x, a.x, w, source.width()));
+    std::vector<std::uint32_t> line(static_cast<std::size_t>(source.width()));
+    for (int y = y0; y < y1; ++y) {
+        const Take v = take(y, a.y, h, source.height());
+        const std::uint32_t* upper = source.row(v.at);
+        const std::uint32_t* lower = source.row(v.next);
+        for (int i = across.front().at; i <= across.back().next; ++i)
+            line[static_cast<std::size_t>(i)] = mix_pixels(upper[i], lower[i], v.part);
+        std::uint32_t* out = target_->row(y) + x0;
+        for (const Take& t : across) {
+            std::uint32_t p = mix_pixels(line[static_cast<std::size_t>(t.at)], line[static_cast<std::size_t>(t.next)], t.part);
+            if (p >> 24 >= 252) p |= 0xff000000u; // rounding leaves 254 of 255 in solid pictures
+            over(*out++, p);
+        }
+    }
+}
 void Canvas::project(const Surface& source, const Quad& corners, float opacity, float brightness) {
     if (source.width() <= 0 || source.height() <= 0) return;
     Quad q;
