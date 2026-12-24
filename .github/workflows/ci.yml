@@ -35,9 +35,9 @@ jobs:
           name: parama-ci-evidence
           path: |
             build/qemu-com1.log
-            build/qa/qemu/**/*.log
-            build/qa/qemu/**/*.png
-            build/qa/qemu/summary.txt
+            build/qa/qemu*/**/*.log
+            build/qa/qemu*/**/*.png
+            build/qa/qemu*/summary.txt
             build/kernel.elf
           if-no-files-found: warn
   build-and-boot-arm64:
@@ -64,9 +64,9 @@ jobs:
         with:
           name: parama-ci-evidence-arm64
           path: |
-            build/qa/qemu-arm64/**/*.log
-            build/qa/qemu-arm64/**/*.png
-            build/qa/qemu-arm64/summary.txt
+            build/qa/qemu-arm64*/**/*.log
+            build/qa/qemu-arm64*/**/*.png
+            build/qa/qemu-arm64*/summary.txt
             build/arm64/kernel.elf
           if-no-files-found: warn
   start-screen:
