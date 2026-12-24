@@ -112,6 +112,14 @@ void Shell::set_scene(Scene scene) {
     wallpaper_key_ = -1;
 }
 void Shell::set_reduce_motion(bool on) { reduce_motion_ = on; }
+void Shell::set_battery_saver(bool on) {
+    if (on && !battery_saver_) still_time_ = now_;
+    battery_saver_ = on;
+}
+void Shell::set_screen_on(bool on) {
+    if (!on) pointer_cancel();
+    screen_on_ = on;
+}
 
 // ---------------------------------------------------------------- layout
 Rect Shell::home_rect(const Placement& p) const {
@@ -189,10 +197,17 @@ bool Shell::moving() const {
     if (!reduce_motion_ && editing()) return true; // tiles float gently while editing
     return std::ranges::any_of(tiles_, [](const auto& t) { return !t.second->resting(); });
 }
+bool Shell::dragged(const Spring& s) const {
+    return (gesture_ == Gesture::unlock && &s == &unlock_) || (gesture_ == Gesture::page && &s == &page_) || (page_held_ && &s == &page_);
+}
 float Shell::next_frame_in() const {
+    constexpr float never = std::numeric_limits<float>::infinity();
+    if (!screen_on_) return never;
     if (moving()) return 0;
-    if (reduce_motion_ || !wallpaper_visible()) return std::numeric_limits<float>::infinity();
-    return kWallpaperEvery;
+    if (reduce_motion_ || !wallpaper_visible()) return never;
+    if (!battery_saver_) return kWallpaperEvery;
+    // Only the next tile turn is left to wake for.
+    return view() == View::start && !editing() ? std::max(1.0f / 60, next_flip_ - now_) : never;
 }
 void Shell::enter_start() { entrance_ = reduce_motion_ ? 1.0f : 0.0f; next_flip_ = now_ + 2.6f; }
 void Shell::leave_edit() {
@@ -246,6 +261,9 @@ void Shell::backspace() {
 void Shell::pointer_down(Vec2 at) {
     if (gesture_ != Gesture::none) return; // one finger at a time
     returning_ = false;
+    // Touching a turning page stops it there; that touch does nothing else.
+    page_held_ = at.y < height_ - kNav && std::fabs(page_.value - page_.target) > 0.02f;
+    if (page_held_) page_.velocity = 0;
     start_ = at_ = at;
     pressed_for_ = since_move_ = speed_x_ = speed_y_ = 0;
     pressed_tile_ = -1;
@@ -253,6 +271,7 @@ void Shell::pointer_down(Vec2 at) {
     if (view() == View::lock) { unlock_from_ = unlock_.value; return; }
     if (at.y >= height_ - kNav || view() == View::app) return;
     page_from_ = page_.value;
+    if (page_held_) pressed_for_ = -1e6f;
     Scroller& s = scroll_[page_.target > 0.5f ? 1 : 0];
     if (std::fabs(s.velocity) > 30) pressed_for_ = -1e6f; // this touch only catches the moving page
     s.velocity = 0;
@@ -288,10 +307,10 @@ void Shell::pointer_move(Vec2 at) {
             grab_ = start_ - Vec2{tile_rect(selected_).x, tile_rect(selected_).y};
             carry_origin_ = grid_;
         } else if (!editing() && std::fabs(total.x) > std::fabs(total.y) * 1.2f) gesture_ = Gesture::page;
-        else gesture_ = Gesture::scroll;
+        else { gesture_ = Gesture::scroll; page_held_ = false; }
     }
     switch (gesture_) {
-    case Gesture::unlock: unlock_.jump(clamp01(unlock_from_ - total.y / (height_ * 0.9f))); unlock_.target = 0; break;
+    case Gesture::unlock: unlock_.jump(clamp01(unlock_from_ - total.y / height_)); unlock_.target = 0; break;
     case Gesture::page: page_.jump(std::clamp(page_from_ - total.x / width_, -0.06f, 1.06f)); page_.target = page_from_ > 0.5f ? 1 : 0; break;
     case Gesture::scroll: scroll_[page_.target > 0.5f ? 1 : 0].drag(-step.y); break;
     case Gesture::carry: carry_to(at); break;
@@ -310,6 +329,7 @@ void Shell::carry_to(Vec2 at) {
 void Shell::pointer_up() {
     const Gesture g = gesture_;
     gesture_ = Gesture::none;
+    page_held_ = false;
     if (since_move_ > 0.09f) speed_x_ = speed_y_ = 0; // the finger had stopped
     for (Scroller& s : scroll_) s.held = false;
     for (auto& [id, t] : tiles_) t->tilt_x.target = t->tilt_y.target = t->press.target = 0;
@@ -325,7 +345,7 @@ void Shell::pointer_up() {
     }
     case Gesture::unlock:
         unlock_.velocity = -speed_y_ / height_;
-        if (unlock_.value > 0.32f || speed_y_ < -500) { unlock_.target = 1; enter_start(); }
+        if (unlock_.value > 0.29f || speed_y_ < -500) { unlock_.target = 1; enter_start(); }
         else unlock_.target = 0;
         break;
     case Gesture::carry: aim_column_ = aim_row_ = -1; aim_tiles(); break;
@@ -441,7 +461,10 @@ void Shell::advance(float seconds) {
             carry_to(at_);
         }
     }
-    for (Spring* s : {&unlock_, &page_, &edit_, &jump_}) reduce_motion_ && gesture_ == Gesture::none ? s->jump(s->target) : s->step(dt);
+    for (Spring* s : {&unlock_, &page_, &edit_, &jump_}) {
+        if (dragged(*s)) continue;
+        if (reduce_motion_) s->jump(s->target); else s->step(dt);
+    }
     for (Scroller& s : scroll_) s.step(dt);
     if (returning_) {
         scroll_[0].offset *= std::exp(-11 * dt);
@@ -457,7 +480,7 @@ void Shell::advance(float seconds) {
         if (t->flip < 1) { t->flip = reduce_motion_ ? 1 : std::min(1.0f, t->flip + dt / 0.7f); if (t->flip >= 1) t->face = t->next_face; }
     }
     // Tiles take turns showing their other side.
-    const bool calm = view() == View::start && !editing() && gesture_ == Gesture::none && entrance_ >= 1 && page_.resting() && opened_ <= 0 && unlock_.value >= 1;
+    const bool calm = screen_on_ && view() == View::start && !editing() && gesture_ == Gesture::none && entrance_ >= 1 && page_.resting() && opened_ <= 0 && unlock_.value >= 1;
     if (!calm) next_flip_ = std::max(next_flip_, now_ + 0.8f);
     else if (now_ >= next_flip_ && !reduce_motion_) {
         const auto& all = grid_.tiles();
@@ -712,9 +735,10 @@ void Shell::draw(Surface& target, float scale) {
     if (target.width() != w || target.height() != h) target.resize(w, h);
     Canvas c(target, scale);
     if (wallpaper_visible()) {
-        const WallpaperState s{scene_, hour_, reduce_motion_ ? 5.0f : now_, page_.value * 90, -scroll_[0].offset * 0.12f};
+        const bool still = reduce_motion_ || battery_saver_;
+        const WallpaperState s{scene_, hour_, reduce_motion_ ? 5.0f : battery_saver_ ? still_time_ : now_, page_.value * 90, -scroll_[0].offset * 0.12f};
         const float key = s.shift * 7 + s.rise + s.hour * 1000;
-        if (wallpaper_.width() != w || wallpaper_.height() != h || key != wallpaper_key_ || (!reduce_motion_ && now_ - wallpaper_time_ >= kWallpaperEvery * 0.98f)) {
+        if (wallpaper_.width() != w || wallpaper_.height() != h || key != wallpaper_key_ || (!still && now_ - wallpaper_time_ >= kWallpaperEvery * 0.98f)) {
             if (wallpaper_.width() != w || wallpaper_.height() != h) wallpaper_.resize(w, h);
             Canvas paint(wallpaper_, scale);
             draw_wallpaper(paint, {0, 0, width_, height_}, s);
@@ -744,7 +768,11 @@ std::vector<Element> Shell::elements() const {
         if (editing() && selected_ >= 0) { all.push_back({"Change size", resize_button()}); all.push_back({"Unpin", unpin_button()}); }
         for (const Placement& p : grid_.tiles()) {
             const App& a = *app(p.id);
-            all.push_back({a.name + (a.state == Attention::stopped ? ", stopped" : a.count > 0 ? ", " + std::to_string(a.count) + " new" : ""), tile_rect(p.id)});
+            std::string name = a.name;
+            if (a.state == Attention::stopped) name += ", stopped";
+            else if (a.count > 0) name += ", " + std::to_string(a.count) + " new";
+            else if (a.state == Attention::fresh) name += ", new";
+            all.push_back({std::move(name), tile_rect(p.id)});
         }
     } else if (view() == View::list) {
         if (jump_.target > 0) for (int i = 0; i < 26; ++i) all.push_back({std::string("Jump to ") + static_cast<char>('A' + i), letter_rect(i)});

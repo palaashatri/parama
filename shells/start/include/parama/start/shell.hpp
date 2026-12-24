@@ -51,6 +51,9 @@ public:
     void set_reduce_motion(bool on);
     void set_accent(ui::Color color);
     void set_scene(Scene scene); // fades from the old wallpaper to the new one
+    // The wallpaper stands still in battery saver; nothing moves with the screen off.
+    void set_battery_saver(bool on);
+    void set_screen_on(bool on);
     void update(App app); // new tile content for an app that is already there
     void pin(int app, Size size);
     void advance(float seconds);
@@ -85,6 +88,7 @@ private:
     void carry_to(ui::Vec2 at);
     bool wallpaper_visible() const;
     bool moving() const;
+    bool dragged(const ui::Spring& s) const; // a finger holds it where it is
     void draw_tile_face(ui::Canvas& c, const App& a, std::size_t face, Size size, ui::Rect r) const;
     void draw_start(ui::Canvas& c, float scale);
     void draw_list(ui::Canvas& c);
@@ -100,7 +104,9 @@ private:
     std::map<int, std::unique_ptr<Tile>> tiles_;
     float now_ = 0, hour_ = 18.4f;
     std::string clock_ = "18:24", date_ = "Wednesday, 23 December";
-    bool reduce_motion_ = false;
+    bool reduce_motion_ = false, battery_saver_ = false, screen_on_ = true;
+    bool page_held_ = false;      // this touch caught a turning page
+    float still_time_ = 5;        // where the wallpaper's clock stopped
     ui::Spring unlock_, page_, edit_, jump_;
     ui::Scroller scroll_[2];
     float entrance_ = 1;          // 0..1, tiles turning in

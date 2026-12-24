@@ -105,7 +105,18 @@ struct Phone {
     void unlock() { drag({200, 700}, {200, 200}); release(); }
     Rect find(std::string_view name) const { for (const Element& e : shell.elements()) if (e.name.starts_with(name)) return e.area; return {}; }
     void draw() { shell.draw(frame, 1); }
+    ui::Surface shot() { draw(); return frame; }
+    void press(Vec2 p) { shell.pointer_down(p); shell.advance(kFrame); shell.pointer_up(); }
 };
+std::uint32_t pixel(const ui::Surface& s, float x, float y) { return s.row(static_cast<int>(y))[static_cast<int>(x)]; }
+// How many pixels of an area differ between two frames.
+int differences(const ui::Surface& a, const ui::Surface& b, Rect area = {0, 0, kWidth, kHeight}) {
+    int count = 0;
+    for (int y = std::max(0, static_cast<int>(area.y)); y < std::min(a.height(), static_cast<int>(area.bottom())); ++y)
+        for (int x = std::max(0, static_cast<int>(area.x)); x < std::min(a.width(), static_cast<int>(area.right())); ++x)
+            count += a.row(y)[x] != b.row(y)[x];
+    return count;
+}
 void test_lock_and_apps(ui::Font& f) {
     Phone p(f);
     CHECK(p.shell.view() == View::lock);
@@ -252,6 +263,174 @@ void test_monkey(ui::Font& f, int steps) {
         CHECK(p.shell.view() == View::start && !p.shell.editing()); // there is always a way back
     }
 }
+// ---------------------------------------------------------------- motion
+// Under reduce motion every change still happens, just without travel: the frame
+// right after it is already the final one.
+void test_reduce_motion(ui::Font& f) {
+    Phone p(f);
+    p.shell.set_reduce_motion(true);
+    auto still = [&](const char* what) {
+        p.shell.advance(kFrame);
+        const ui::Surface now = p.shot();
+        p.wait(2);
+        const int moved = differences(now, p.shot());
+        if (moved != 0) { ++failures; std::printf("FAIL reduce motion: %s still travels (%d pixels)\n", what, moved); }
+    };
+    p.drag({200, 700}, {200, 200}); p.shell.pointer_up(); still("unlocking");
+    p.press(p.find("Notes").centre()); still("opening an app");
+    p.shell.back(); still("closing an app");
+    p.press(p.find("All apps").centre()); still("all apps");
+    p.press(p.find("Letters, B").centre()); still("the letter grid");
+    p.press(p.find("Jump to N").centre()); still("jumping to a letter");
+    p.shell.back(); still("leaving all apps");
+    p.wait(1);
+    p.shell.pointer_down(p.find("Phone").centre());
+    for (int i = 0; i < 90 && !p.shell.editing(); ++i) p.shell.advance(kFrame);
+    CHECK(p.shell.editing());
+    still("starting to edit");
+    p.shell.pointer_up(); still("letting go");
+    p.press(p.find("Change size").centre()); still("resizing");
+    p.press(p.find("Unpin").centre()); still("unpinning");
+    p.shell.back(); still("leaving edit mode");
+    p.shell.set_scene(Scene::sea); still("changing the wallpaper");
+    p.shell.lock(); still("locking");
+}
+// Timed by the clock: one slow frame ends where many quick ones do.
+void test_clock_not_frames(ui::Font& f) {
+    Phone quick(f), slow(f);
+    for (Phone* p : {&quick, &slow}) {
+        p->unlock(); p->wait(1);
+        p->shell.pointer_down(p->find("Phone").centre()); p->wait(0.6f); p->shell.pointer_up(); p->wait(1);
+        p->press(p->find("Change size").centre());
+    }
+    for (int i = 0; i < 9; ++i) quick.shell.advance(0.15f / 9);
+    slow.shell.advance(0.15f);
+    for (const Element& e : quick.shell.elements()) {
+        const Rect other = slow.find(e.name);
+        CHECK(std::fabs(e.area.x - other.x) < 1 && std::fabs(e.area.y - other.y) < 1 && std::fabs(e.area.w - other.w) < 1);
+    }
+}
+// Whatever follows a finger moves exactly as far as the finger does.
+void test_finger_tracking(ui::Font& f) {
+    Phone lock(f);
+    lock.shell.set_reduce_motion(true); lock.wait(0.2f);
+    const ui::Surface rest = lock.shot();
+    lock.drag({200, 700}, {200, 500}, 0.3f);
+    const ui::Surface pushed = lock.shot();
+    int off = 0;
+    for (int y = 40; y < 140; ++y) for (int x = 0; x < static_cast<int>(kWidth); ++x) off += pushed.row(y)[x] != rest.row(y + 200)[x];
+    CHECK(off == 0); // the lock screen is 200 higher, like the finger
+
+    Phone p(f);
+    p.unlock(); p.wait(1);
+    const Rect before = p.find("Phone");
+    p.shell.pointer_down(before.centre()); p.wait(0.6f);
+    p.shell.pointer_move(before.centre() + Vec2{37, 53}); p.shell.advance(kFrame);
+    const Rect carried = p.find("Phone");
+    CHECK(std::fabs(carried.x - before.x - 37) < 0.01f && std::fabs(carried.y - before.y - 53) < 0.01f);
+    p.release();
+}
+// A touch stops a page where it is; letting go finishes the turn.
+void test_interrupt(ui::Font& f) {
+    Phone p(f);
+    p.unlock(); p.wait(1);
+    p.press(p.find("All apps").centre());
+    for (int i = 0; i < 5; ++i) p.shell.advance(kFrame);
+    p.shell.pointer_down({200, 400});
+    p.shell.advance(kFrame);
+    const ui::Surface caught = p.shot();
+    p.wait(0.25f);
+    CHECK(differences(caught, p.shot()) < 390 * 844 / 20); // only the wallpaper moved
+    p.shell.pointer_up(); p.wait(1);
+    CHECK(p.shell.view() == View::list && p.find("Notes").w > 0);
+}
+// ---------------------------------------------------------------- tiles
+void test_tiles_take_turns(ui::Font& f) {
+    Phone p(f);
+    p.unlock(); p.wait(3);
+    std::vector<Rect> faces; // every opaque tile on the screen
+    for (const char* name : {"Phone", "Messages", "Files", "Calculator", "Notes", "Browser", "Settings", "Photos"})
+        if (const Rect r = p.find(name); r.w > 0 && r.y < kHeight - 60) faces.push_back(r.inset(6));
+    ui::Surface last = p.shot();
+    int turns = 0, most = 0;
+    for (int i = 0; i < 300; ++i) {
+        p.wait(0.09f);
+        const ui::Surface now = p.shot();
+        int changed = 0;
+        for (const Rect r : faces) changed += differences(last, now, {r.x, r.y, r.w, std::min(r.h, kHeight - 52 - r.y)}) > 0;
+        turns += changed; most = std::max(most, changed);
+        last = now;
+    }
+    CHECK(turns > 10);
+    CHECK(most == 1); // they never all move at once
+}
+void test_tile_looks(ui::Font& f) {
+    Phone p(f);
+    p.shell.set_reduce_motion(true);
+    p.unlock(); p.wait(1);
+    auto corner = [&](const char* name, float inset) { const Rect r = p.find(name); return pixel(p.shot(), r.x + inset, r.y + inset); };
+    CHECK(corner("Phone", 4) == 0xff6d45e6u);    // normal: the accent, violet unless changed
+    CHECK(corner("Messages", 4) == 0xffffffffu); // something new: white
+    p.shell.update({.id = preview::kNotes, .state = Attention::stopped});
+    CHECK(corner("Notes", 1) == 0xffffffffu && corner("Notes", 8) == 0xff000000u); // stopped: outlined
+    CHECK(p.find("Notes, stopped").w > 0);
+    p.shell.update({.id = preview::kMessages, .state = Attention::fresh});
+    CHECK(p.find("Messages, new").w > 0); // not told by colour alone
+    p.press(p.find("Notes").centre());
+    CHECK(p.shell.view() == View::app); // tapping it opens it again
+    p.shell.back();
+    p.shell.set_accent(ui::rgb(0x117744));
+    CHECK(corner("Phone", 4) == 0xff117744u);
+}
+void test_tile_stays_inside(ui::Font& f) {
+    Phone p(f);
+    p.shell.set_reduce_motion(true);
+    p.unlock(); p.wait(1);
+    const ui::Surface before = p.shot();
+    const Rect r = p.find("Notes");
+    App bad{.id = preview::kNotes, .faces = {{std::string(5000, 'W'), std::string(5000, 'j'), std::string(100, '8')}}, .count = 999999};
+    p.shell.update(bad);
+    p.wait(1);
+    const ui::Surface after = p.shot();
+    CHECK(differences(before, after, r) > 0);
+    CHECK(differences(before, after) == differences(before, after, {r.x, r.y, r.w + 1, r.h + 1}));
+}
+// ---------------------------------------------------------------- wallpaper
+void test_wallpaper(ui::Font& f) {
+    Phone p(f);
+    p.shell.set_reduce_motion(true);
+    std::vector<ui::Surface> seen;
+    for (const float hour : {6.0f, 12.0f, 18.4f, 23.0f}) { p.shell.set_time(hour, "12:00", "Day"); p.shell.advance(kFrame); seen.push_back(p.shot()); }
+    for (std::size_t i = 0; i + 1 < seen.size(); ++i) CHECK(differences(seen[i], seen[i + 1], {0, 40, kWidth, 300}) > 1000); // follows the time of day
+    seen.clear();
+    for (int i = 0; i < kScenes; ++i) { p.shell.set_scene(static_cast<Scene>(i)); p.shell.advance(kFrame); seen.push_back(p.shot()); }
+    for (std::size_t i = 0; i < seen.size(); ++i) for (std::size_t j = i + 1; j < seen.size(); ++j) CHECK(differences(seen[i], seen[j]) > 1000);
+    p.unlock(); p.wait(1);
+    const ui::Surface top = p.shot();
+    p.drag({200, 600}, {200, 400}); p.release();
+    CHECK(differences(top, p.shot(), {0, 100, 13, 600}) > 100); // the view shifts as you scroll
+
+    Phone live(f);
+    live.unlock(); live.wait(3);
+    float longest = 0;
+    for (int i = 0; i < 120; ++i) { live.shell.advance(kFrame); longest = std::max(longest, live.shell.next_frame_in()); }
+    CHECK(longest >= 1.0f / 31 && longest <= 1.0f / 9); // a low frame rate
+    // Stopped: the sky beside the tiles holds still and the phone can sleep.
+    auto frozen = [&] {
+        const ui::Surface a = live.shot();
+        float sleep = 0;
+        for (int i = 0; i < 180; ++i) { live.shell.advance(kFrame); sleep = std::max(sleep, live.shell.next_frame_in()); }
+        return sleep > 0.5f && differences(a, live.shot(), {0, 40, 13, 700}) == 0;
+    };
+    live.shell.set_battery_saver(true);
+    CHECK(frozen());
+    live.shell.set_battery_saver(false);
+    CHECK(!frozen());
+    live.shell.set_screen_on(false);
+    CHECK(std::isinf(live.shell.next_frame_in()));
+    live.shell.set_screen_on(true);
+    CHECK(!std::isinf(live.shell.next_frame_in()));
+}
 void measure(ui::Font& f, float scale) {
     Phone p(f);
     p.unlock();
@@ -299,6 +478,14 @@ int main(int argc, char** argv) {
     test_edit(*font);
     test_rest(*font);
     test_hostile_tile(*font);
+    test_reduce_motion(*font);
+    test_clock_not_frames(*font);
+    test_finger_tracking(*font);
+    test_interrupt(*font);
+    test_tiles_take_turns(*font);
+    test_tile_looks(*font);
+    test_tile_stays_inside(*font);
+    test_wallpaper(*font);
     test_monkey(*font, argc > 2 ? std::atoi(argv[2]) : 4000);
     if (failures == 0) std::printf("PASS  Start screen\n");
     return failures == 0 ? 0 : 1;
