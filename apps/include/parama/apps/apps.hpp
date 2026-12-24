@@ -94,6 +94,7 @@ public:
     bool back() override;
     bool card(ui::Frame& f, ui::Rect area) override;
     void crashed() override;
+    std::string saved_note() const override;
     std::vector<std::string> contents() const override;
     void show(std::string_view name) override;
     const std::string& title() const;

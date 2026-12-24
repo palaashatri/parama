@@ -16,7 +16,7 @@ struct Kind {
     const char* name;
 };
 constexpr Kind kKinds[] = {{Permission::photos, "Photos"}, {Permission::internet, "Internet"}, {Permission::microphone, "Microphone"},
-                           {Permission::camera, "Camera"}, {Permission::contacts, "Contacts"}, {Permission::other_files, "Other apps' files"}};
+                           {Permission::camera, "Camera"}, {Permission::contacts, "Contacts"}, {Permission::other_files, "Other apps’ files"}};
 std::string accent_name(Color c) {
     for (std::size_t i = 0; i < std::size(kAccents); ++i) {
         const Color a = rgb(kAccents[i]);
@@ -122,7 +122,7 @@ void Settings::access(Frame& f, Rect area) {
     for (const Kind& k : kKinds) rows += (info->asks & asks(k.what)) != 0;
     Frame body = scrolled(f, {area.x, top, area.w, buttons - 8 - top}, (100 + 72 * static_cast<float>(rows)) * scale);
     body.paragraph(info->name + " can only reach what is switched on here. Turn something off and it stops straight away.",
-                   area.x + 20, area.y + 117, area.w - 40, 5, 25.3f, {18, Weight::regular, kWhite});
+                   area.x + 20, area.y + 117, area.w - 40, 5, 25.3f, {18, Weight::regular, kWhite, -0.28f}); // stands in for kerning
     float y = area.y + 190 * scale;
     body.fill({area.x + 20, y, area.w - 40, 1}, kLine);
     body.text("Its own " + std::string(info->name == "Notes" ? "notes" : "files"), area.x + 20, y + 33 * scale, {22, Weight::light, kWhite});

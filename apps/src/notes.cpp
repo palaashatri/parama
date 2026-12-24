@@ -59,6 +59,7 @@ void Notes::crashed() {
     message_.clear();
     scroll_to_top();
 }
+std::string Notes::saved_note() const { return "Saved at " + saved_at() + "."; }
 std::vector<std::string> Notes::contents() const {
     std::vector<std::string> names;
     for (const Note& n : notes_) names.push_back(n.title.empty() ? "Untitled note" : n.title);

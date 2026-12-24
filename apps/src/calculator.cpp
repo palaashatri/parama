@@ -120,7 +120,7 @@ void Calculator::build(Frame& f, Rect area) {
     const std::string now = entry();
     const float room = area.w - 40, wide = f.width(now, fit);
     if (wide > room) fit.size *= room / wide;
-    f.text_right(now, right, pad_top - (phone ? 35 : 15), fit);
+    f.text_right(now, right, pad_top - (phone ? 37 : 15), fit);
     const char* keys[5][4] = {{"C", "±", "%", "÷"}, {"7", "8", "9", "×"}, {"4", "5", "6", "−"}, {"1", "2", "3", "+"}, {"0", ".", "⌫", "="}};
     const float key_w = (area.w - 2 * side - 3 * 4) / 4;
     for (int row = 0; row < 5; ++row) {
@@ -132,7 +132,7 @@ void Calculator::build(Frame& f, Rect area) {
             if (column == 3) fill = accent;
             if (key == "=") { fill = white; ink = rgb(0x000000); }
             f.fill(r, fill);
-            if (key == "⌫") f.icon(Icon::erase, {r.centre().x - 16, r.centre().y - 16, 32, 32}, ink);
+            if (key == "⌫") { const float size = phone ? 40 : 28; f.icon(Icon::erase, {r.centre().x - size / 2, r.centre().y - size / 2, size, size}, ink); }
             else f.text_centre(key, r.centre().x, r.centre().y + 9.6f, {32, Weight::light, ink});
             f.spot(key, r, [this, key] { press(key); });
         }

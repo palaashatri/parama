@@ -110,7 +110,7 @@ void test_settings(ui::Font& f) {
     CHECK(s.tap("What apps can use"));
     CHECK(s.tap("Notes"));
     s.named();
-    CHECK(s.has("Photos, off") && s.has("Internet, off") && s.has("Microphone, on") && s.has("Other apps' files, off"));
+    CHECK(s.has("Photos, off") && s.has("Internet, off") && s.has("Microphone, on") && s.has("Other apps’ files, off"));
     CHECK(!s.has("Camera")); // only what this app may ask for
     const auto grant = policy.open(1, policy::Permission::microphone, "now");
     CHECK(s.tap("Microphone, on") && policy.state(1, policy::Permission::microphone) == policy::Answer::refused);
@@ -134,7 +134,7 @@ void test_files(ui::Font& f) {
     app.attach(f, device);
     Screen s{app};
     s.named();
-    CHECK(s.has("Documents, folder, 18 items") && s.has("Lease renewal.pdf") && s.has("Voice memo 14.wav"));
+    CHECK(s.has("Pictures, folder, 1,040 items") && s.has("Documents, folder, 18 items") && s.has("Lease renewal.pdf") && s.has("Voice memo 14.wav"));
     CHECK(s.tap("Documents") && !s.has("Lease renewal.pdf"));
     CHECK(app.back() && s.has("Lease renewal.pdf") && !app.back());
     CHECK(s.tap("New folder") && s.has("New folder, folder, 0 items"));

@@ -117,7 +117,9 @@ void Files::phone(Frame& f, Rect area) {
         if (y > bottom + 700) break; // the scroller cannot pass these yet
         const Node& n = place().inside[i];
         const bool picked = std::ranges::find(selected_, n.name) != selected_.end();
-        const std::string detail = n.folder ? std::to_string(n.inside.size()) + " items" : n.detail;
+        std::string count = std::to_string(n.inside.size());
+        for (std::size_t at = count.size(); at > 3; at -= 3) count.insert(at - 3, ",");
+        const std::string detail = n.folder ? count + " items" : n.detail;
         const Rect badge{area.x + 20, y, 44, 44};
         if (y < bottom && y + pitch > top - 700) {
             body.fill(badge, n.folder ? f.device().accent : kPlain);
