@@ -52,8 +52,10 @@ bash tools/scripts/build.sh arm64      # ARM64: build/arm64/
 bash tools/scripts/check.sh            # unit tests and checks on whatever was built
 ```
 
-Each build also makes a second kernel that crashes on purpose, under `build/<CPU>-fault/`,
-so the boot test can check the fault report.
+Each build also makes a second kernel that crashes on purpose, under `build/<CPU>-fault/`.
+The boot test boots it once for each kind of bad access, picked by the boot command
+line: reading nothing, writing its own code (directly and through the direct map),
+running data, overflowing its stack, and using a page after unmapping it.
 
 Boot tests need QEMU and its firmware: `qemu-system-x86 ovmf` for x86-64,
 `qemu-system-arm qemu-efi-aarch64` for ARM64.

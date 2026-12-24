@@ -17,7 +17,7 @@ bash tools/tests/test_qa_keeps_report.sh
     -Ikernel/include -Ithird_party tools/tests/test_frames.c kernel/core/memory/boot_alloc.c \
     kernel/core/memory/frames.c -o build/tests/test_frames
 ./build/tests/test_frames
-# Page table code, once per CPU entry format. The kernel does not use it yet.
+# Page table code, once per CPU entry format.
 for pair in "x86_64 TEST_X86_64" "arm64 TEST_ARM64"; do
     read -r cpu define <<< "$pair"
     "$CC" -std=c2x -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined "-D$define" \

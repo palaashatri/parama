@@ -217,6 +217,78 @@ static void memory_map_test(void) {
     free(m.memory);
 }
 
+/* RAM is mapped around what is already there, which keeps its permissions. */
+static void memory_map_around_test(void) {
+    static machine_t m;
+    build(&m, 2048);
+    assert(vm_init(&m.vm, &m.frames));
+    const uint64_t offset = UINT64_C(0xffff900000000000);
+    /* A read-only island in the middle of a region, as the kernel's own code is,
+     * and one that is a whole block. */
+    assert(vm_map(&m.vm, offset + 0x300000, 0x300000, 3 * VM_PAGE, 0));
+    assert(vm_map(&m.vm, offset + 0x800000, 0x800000, VM_BLOCK, 0));
+    struct limine_memmap_entry e = { 0x100000, 0x1000000, 6 /* executable and modules */ };
+    struct limine_memmap_entry *list[1] = { &e };
+    struct limine_memmap_response map = { .entry_count = 1, .entries = list };
+    assert(vm_map_memory(&m.vm, &map, offset));
+    check(&m, offset + 0x2ff000, 0x2ff000, VM_WRITE);
+    check(&m, offset + 0x300000, 0x300000, 0);
+    check(&m, offset + 0x302fff, 0x302fff, 0);
+    check(&m, offset + 0x303000, 0x303000, VM_WRITE);
+    check(&m, offset + 0x7fffff, 0x7fffff, VM_WRITE);
+    check(&m, offset + 0x800000 + VM_BLOCK - 1, 0x800000 + VM_BLOCK - 1, 0);
+    check(&m, offset + 0xa00000, 0xa00000, VM_WRITE);
+    check(&m, offset + 0x10fffff, 0x10fffff, VM_WRITE);
+    assert(!mapped(&m, offset + 0x1100000));
+    free(m.memory);
+}
+
+static void image_test(void) {
+    static machine_t m;
+    build(&m, 2048);
+    assert(vm_init(&m.vm, &m.frames));
+    const uint64_t virt = UINT64_C(0xffffffff80000000), phys = 0x1000000;
+    const uint64_t offset = UINT64_C(0xffff900000000000);
+    const vm_segment_t parts[3] = {
+        { virt, virt + 3 * VM_PAGE, VM_EXEC },
+        { virt + 3 * VM_PAGE, virt + 5 * VM_PAGE, 0 },
+        { virt + 5 * VM_PAGE, virt + 16 * VM_PAGE, VM_WRITE },
+    };
+    /* In no particular order; the last one ends its segment. */
+    const uint64_t guards[3] = { virt + 12 * VM_PAGE, virt + 8 * VM_PAGE, virt + 15 * VM_PAGE };
+    vm_image_t image = { parts, 3, guards, 3, virt, phys, offset };
+    assert(vm_map_image(&m.vm, &image));
+    check(&m, virt, phys, VM_EXEC);
+    check(&m, virt + 3 * VM_PAGE, phys + 3 * VM_PAGE, 0);
+    check(&m, virt + 5 * VM_PAGE, phys + 5 * VM_PAGE, VM_WRITE);
+    for (unsigned page = 5; page < 16; ++page) {
+        bool guard = page == 8 || page == 12 || page == 15;
+        assert(mapped(&m, virt + page * VM_PAGE) == !guard);
+    }
+    assert(!mapped(&m, virt + 16 * VM_PAGE) && !mapped(&m, virt - VM_PAGE));
+    /* No writable alias of code or constants; data is left for vm_map_memory. */
+    check(&m, offset + phys, phys, 0);
+    check(&m, offset + phys + 4 * VM_PAGE, phys + 4 * VM_PAGE, 0);
+    assert(!mapped(&m, offset + phys + 5 * VM_PAGE));
+    free(m.memory);
+
+    const vm_segment_t bad[][1] = {
+        { { virt, virt + VM_PAGE, VM_WRITE | VM_EXEC } },
+        { { virt + 1, virt + VM_PAGE, 0 } },
+        { { virt, virt + VM_PAGE + 1, 0 } },
+        { { virt, virt, 0 } },
+        { { virt + VM_PAGE, virt, 0 } },
+        { { virt - VM_PAGE, virt + VM_PAGE, 0 } }, /* starts before the image */
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+        build(&m, 64);
+        assert(vm_init(&m.vm, &m.frames));
+        vm_image_t wrong = { bad[i], 1, NULL, 0, virt, phys, offset };
+        assert(!vm_map_image(&m.vm, &wrong));
+        free(m.memory);
+    }
+}
+
 static uint64_t next_random(void) {
     static uint64_t state = 0x70617261;
     state ^= state << 13; state ^= state >> 7; state ^= state << 17;
@@ -262,6 +334,8 @@ int main(void) {
     refusal_test();
     exhaustion_test();
     memory_map_test();
+    memory_map_around_test();
+    image_test();
     stress_test();
 #ifdef TEST_X86_64
     puts("[UNIT][PASS] memory: page tables, x86-64 entry format");

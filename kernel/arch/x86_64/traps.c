@@ -27,8 +27,9 @@ extern uint8_t x86_vectors[];
 void x86_load_tables(const table_pointer_t *gdt, const table_pointer_t *idt);
 void x86_trap(const x86_frame_t *frame);
 
-/* Faults run on their own stack, so a broken kernel stack is still reported. */
-static _Alignas(16) uint8_t fault_stack[16384];
+/* Faults run on their own stack (entry.S), so a broken kernel stack is still
+ * reported. */
+extern char arch_fault_stack_top[];
 static task_state_t task_state;
 static uint64_t gdt[5] = {
     0,
@@ -39,7 +40,7 @@ static uint64_t gdt[5] = {
 static gate_t idt[256];
 
 void arch_traps_init(void) {
-    task_state.ist[0] = (uint64_t)(uintptr_t)(fault_stack + sizeof fault_stack);
+    task_state.ist[0] = (uint64_t)(uintptr_t)arch_fault_stack_top;
     task_state.io_map = sizeof task_state; /* no I/O permission map */
     uint64_t base = (uint64_t)(uintptr_t)&task_state;
     gdt[3] = (sizeof task_state - 1) | (base & 0xffffffu) << 16 | UINT64_C(0x89) << 40 | ((base >> 24) & 0xffu) << 56;

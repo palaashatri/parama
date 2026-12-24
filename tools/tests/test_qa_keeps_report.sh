@@ -52,7 +52,14 @@ if [[ ! -f "$mine" ]]; then
 fi
 # The last report survives a run that stops while putting the new one in place,
 # and a second run that stops the same way.
-if ! grep -qE 'Missing prerequisite|No UEFI firmware' "$copy/x86_64.log"; then
+if grep -qE 'Missing prerequisite|No UEFI firmware' "$copy/x86_64.log"; then
+    : # said above: no QEMU or firmware
+elif [[ ! -f "$ROOT/build/limine-binary/limine" ]]; then
+    echo '[QA-REPORT][SKIP] interrupted run: no Limine yet; run build.sh'
+else
+    # Far enough into a run to build boot images, which takes these.
+    cp -r -- "$ROOT/boot" "$copy/"
+    cp -r -- "$ROOT/build/limine-binary" "$copy/build/"
     mkdir -p "$copy/bin"
     cat > "$copy/bin/mv" <<SHIM
 #!/bin/sh

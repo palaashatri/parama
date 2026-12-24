@@ -7,16 +7,16 @@
 .global _start
 _start:
     msr     spsel, #1
-    adrp    x0, boot_stack_top
-    add     x0, x0, :lo12:boot_stack_top
+    adrp    x0, arch_boot_stack_top
+    add     x0, x0, :lo12:arch_boot_stack_top
     mov     sp, x0
     adrp    x0, fault_vectors
     add     x0, x0, :lo12:fault_vectors
     msr     vbar_el1, x0
     /* Fault entry borrows SP_EL0, unused until there are user programs, as a
      * stack that still works when the kernel's own stack does not. */
-    adrp    x0, fault_stack_top
-    add     x0, x0, :lo12:fault_stack_top
+    adrp    x0, arch_fault_stack_top
+    add     x0, x0, :lo12:arch_fault_stack_top
     msr     sp_el0, x0
     isb
     mov     x29, xzr
@@ -97,9 +97,43 @@ guarded_read_failed:
     mov     w0, #0
     ret
 
-.section .bss, "aw", %nobits
-.balign 16
+/* void arm64_switch_ttbr1(uint64_t new_table, uint64_t empty_table)
+ *
+ * Replaces the kernel half's tables the safe way: empty first, forget every
+ * translation, then the new ones. It must be called at its physical address,
+ * through an identity mapping in the lower half, and returns into the kernel
+ * half. It touches no memory. Aligned so that it cannot cross a page. */
+.section .text, "ax"
+.balign 128
+.global arm64_switch_ttbr1
+arm64_switch_ttbr1:
+    msr     ttbr1_el1, x1
+    isb
+    tlbi    vmalle1
+    dsb     nsh
+    isb
+    msr     ttbr1_el1, x0
+    isb
+    ret
+
+/* For the stack fault test: never returns. */
+.global arch_overflow_stack
+arch_overflow_stack:
+1:  str     xzr, [sp, #-16]!
+    b       1b
+
+/* Both stacks, each above a page that is never mapped. */
+.section .bss.stacks, "aw", %nobits
+.balign 4096
+.global arch_boot_stack_guard
+arch_boot_stack_guard:
+    .skip 4096
     .skip 65536
-boot_stack_top:
+.global arch_boot_stack_top
+arch_boot_stack_top:
+.global arch_fault_stack_guard
+arch_fault_stack_guard:
+    .skip 4096
     .skip 16384
-fault_stack_top:
+.global arch_fault_stack_top
+arch_fault_stack_top:

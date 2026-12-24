@@ -88,8 +88,15 @@ xorriso -osirrox on -indev "$ISO" -extract /boot/kernel.elf "$KERNEL" >/dev/null
 kernel_sha="$(sha256sum "$KERNEL" | cut -d' ' -f1)"
 
 # Configuration list: "label|iso|expected-resolution|extra checks"
-if [[ "$ARCH" == arm64 ]]; then DEFAULT_CHECK="--expect-cpu=ARM64, EL1"; else DEFAULT_CHECK="--expect-cpu=x86-64"; fi
-CONFIGS=("default|$ISO||$DEFAULT_CHECK")
+# The default CPU lacks the newer protections; QEMU's "max" one has them all.
+if [[ "$ARCH" == arm64 ]]; then
+    DEFAULT_CHECK="--expect-cpu=ARM64, EL1"
+    PROTECTIONS="--expect-protections=PXN on, UXN on, WXN on, PAN missing"
+else
+    DEFAULT_CHECK="--expect-cpu=x86-64"
+    PROTECTIONS="--expect-protections=NX on, WP on, SMEP missing, SMAP missing, UMIP missing"
+fi
+CONFIGS=("default|$ISO||$DEFAULT_CHECK|$PROTECTIONS")
 for res in "${RESOLUTIONS[@]}"; do
     variant="$QA/parama-$res.iso"
     bash "$ROOT/tools/scripts/make_iso.sh" --arch "$ARCH" --kernel "$KERNEL" "$variant" "$res" >/dev/null 2>"$QA/make_iso-$res.err" || {
@@ -106,8 +113,22 @@ PAIR="$FAULT_DIR/pair.sha256"
 if ! grep -qs "^$kernel_sha " "$PAIR" || ! grep -qs "^$fault_sha " "$PAIR"; then
     echo "[QEMU][ERROR] $FAULT_SOURCE was not built together with the kernel in $SOURCE_ISO; run build.sh $ARCH" >&2; exit 2
 fi
-[[ "$ARCH" != arm64 ]] || CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2")
-CONFIGS+=("fault|$FAULT_ISO||--expect-fault")
+if [[ "$ARCH" == arm64 ]]; then
+    CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2|--expect-protections=PXN on, UXN on, WXN on, PAN on")
+else
+    CONFIGS+=("max|$ISO||--cpu=max|--expect-protections=NX on, WP on, SMEP on, SMAP on, UMIP on")
+fi
+CONFIGS+=("fault-read|$FAULT_ISO||--expect-fault=read")
+# The other faults are picked by the command line of the same fault test kernel.
+FAULT_KERNEL="$QA/kernel-fault.elf"
+xorriso -osirrox on -indev "$FAULT_ISO" -extract /boot/kernel.elf "$FAULT_KERNEL" >/dev/null 2>&1 && [[ -s "$FAULT_KERNEL" ]] || {
+    echo "[QEMU][ERROR] No /boot/kernel.elf in $FAULT_SOURCE" >&2; exit 2; }
+for kind in write alias run stack stale; do
+    bash "$ROOT/tools/scripts/make_iso.sh" --arch "$ARCH" --kernel "$FAULT_KERNEL" --cmdline "fault=$kind" \
+        "$QA/fault-$kind.iso" >/dev/null 2>"$QA/make_iso-$kind.err" || {
+        cat "$QA/make_iso-$kind.err" >&2; echo "[QEMU][ERROR] Could not build the $kind fault ISO" >&2; exit 2; }
+    CONFIGS+=("fault-$kind|$QA/fault-$kind.iso||--expect-fault=$kind")
+done
 
 exec 8>&- # every file to be booted is now under $QA
 

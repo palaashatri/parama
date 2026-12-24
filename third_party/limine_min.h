@@ -17,6 +17,8 @@
 #define LIMINE_FRAMEBUFFER_REQUEST_ID { LIMINE_COMMON_MAGIC, 0x9d5827dcd881dd75ULL, 0xa3148604f6fab11bULL }
 #define LIMINE_BOOTLOADER_INFO_REQUEST_ID { LIMINE_COMMON_MAGIC, 0xf55038d8e2a1202fULL, 0x279426fcf5f59740ULL }
 #define LIMINE_DTB_REQUEST_ID { LIMINE_COMMON_MAGIC, 0xb40ddb48fb54bac7ULL, 0x545081493f81ffb7ULL }
+#define LIMINE_EXECUTABLE_ADDRESS_REQUEST_ID { LIMINE_COMMON_MAGIC, 0x71ba76863cc55f63ULL, 0xb2644a48c516a487ULL }
+#define LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID { LIMINE_COMMON_MAGIC, 0x4b161536e598651eULL, 0xb390ad4a2f1f303aULL }
 #define LIMINE_FRAMEBUFFER_RGB 1
 #define LIMINE_MEMMAP_USABLE 0
 struct limine_hhdm_response { uint64_t revision; uint64_t offset; };
@@ -47,6 +49,14 @@ struct limine_framebuffer_request { uint64_t id[4]; uint64_t revision; struct li
 struct limine_bootloader_info_response { uint64_t revision; char *name; char *version; };
 struct limine_bootloader_info_request {
     uint64_t id[4]; uint64_t revision; struct limine_bootloader_info_response *response;
+};
+struct limine_executable_address_response { uint64_t revision; uint64_t physical_base; uint64_t virtual_base; };
+struct limine_executable_address_request {
+    uint64_t id[4]; uint64_t revision; struct limine_executable_address_response *response;
+};
+struct limine_executable_cmdline_response { uint64_t revision; char *cmdline; };
+struct limine_executable_cmdline_request {
+    uint64_t id[4]; uint64_t revision; struct limine_executable_cmdline_response *response;
 };
 struct limine_dtb_response { uint64_t revision; void *dtb_ptr; };
 struct limine_dtb_request { uint64_t id[4]; uint64_t revision; struct limine_dtb_response *response; };

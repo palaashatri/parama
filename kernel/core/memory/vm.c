@@ -139,6 +139,57 @@ static bool reachable(uint64_t type) {
     }
 }
 
+/* Whether virt is mapped, and in *span the size of the aligned area around it
+ * that the answer holds for. */
+static bool taken_at(const vm_t *vm, uint64_t virt, uint64_t *span) {
+    uint64_t at = vm->root;
+    for (unsigned l = 0; ; ++l) {
+        uint64_t entry = table_at(vm, at)[slot(virt, l)];
+        *span = UINT64_C(1) << (39 - 9 * l);
+        if (!arch_pte_present(entry)) return false;
+        if (l == 3 || (l == 2 && arch_pte_is_block(entry))) return true;
+        at = arch_pte_address(entry, false);
+    }
+}
+/* Maps whatever in [start, end) of physical memory is not mapped yet. */
+static bool map_the_rest(vm_t *vm, uint64_t offset, uint64_t start, uint64_t end, unsigned flags) {
+    uint64_t hole = start;
+    for (uint64_t at = start; at < end;) {
+        uint64_t span = VM_PAGE;
+        bool taken = taken_at(vm, offset + at, &span);
+        uint64_t next = at + span - ((offset + at) & (span - 1));
+        if (next > end) next = end;
+        if (taken) {
+            if (hole < at && !vm_map(vm, offset + hole, hole, at - hole, flags)) return false;
+            hole = next;
+        }
+        at = next;
+    }
+    return hole >= end || vm_map(vm, offset + hole, hole, end - hole, flags);
+}
+
+bool vm_map_image(vm_t *vm, const vm_image_t *image) {
+    if (!vm || !image || !image->segments || (image->guard_count != 0 && !image->guards)) return false;
+    for (uint64_t i = 0; i < image->segment_count; ++i) {
+        vm_segment_t part = image->segments[i];
+        if (part.start >= part.end || ((part.start | part.end) & (VM_PAGE - 1)) != 0
+            || part.start < image->virt_base) return false;
+        for (uint64_t at = part.start; at < part.end;) {
+            uint64_t stop = part.end; /* the next guard page, or the end */
+            for (uint64_t g = 0; g < image->guard_count; ++g)
+                if (image->guards[g] >= at && image->guards[g] < stop) stop = image->guards[g];
+            if (stop > at) {
+                uint64_t phys = image->phys_base + (at - image->virt_base);
+                if (!vm_map(vm, at, phys, stop - at, part.flags)) return false;
+                if (!(part.flags & VM_WRITE) && !vm_map(vm, image->hhdm_offset + phys, phys, stop - at, 0))
+                    return false;
+            }
+            at = stop == part.end ? part.end : stop + VM_PAGE;
+        }
+    }
+    return true;
+}
+
 bool vm_map_memory(vm_t *vm, const struct limine_memmap_response *map, uint64_t offset) {
     if (!vm || !map || !map->entries) return false;
     /* The screen first, so that a page it shares keeps the screen's caching. */
@@ -149,15 +200,10 @@ bool vm_map_memory(vm_t *vm, const struct limine_memmap_response *map, uint64_t 
             bool screen = e->type == SCREEN;
             if (screen != (pass == 0) || !reachable(e->type) || e->length == 0) continue;
             if (e->base >= PHYSICAL_LIMIT || e->length > PHYSICAL_LIMIT - e->base) return false;
+            /* Regions may share their first and last pages. */
             uint64_t start = e->base & ~(VM_PAGE - 1);
             uint64_t end = (e->base + e->length + VM_PAGE - 1) & ~(VM_PAGE - 1);
-            /* Regions may share their first and last pages. */
-            uint64_t phys = 0;
-            unsigned flags = 0;
-            while (start < end && vm_lookup(vm, offset + start, &phys, &flags)) start += VM_PAGE;
-            while (end > start && vm_lookup(vm, offset + end - VM_PAGE, &phys, &flags)) end -= VM_PAGE;
-            if (start < end && !vm_map(vm, offset + start, start, end - start,
-                                       VM_WRITE | (screen ? VM_FRAMEBUFFER : 0u))) return false;
+            if (!map_the_rest(vm, offset, start, end, VM_WRITE | (screen ? VM_FRAMEBUFFER : 0u))) return false;
         }
     }
     return true;

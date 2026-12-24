@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "parama/boot_alloc.h"
+#include "parama/vm.h"
 /* Frames left for shared startup code after the console has been set up: enough
  * for the smoke test, the frame bitmap and its self-test on a 128 MB machine.
  * A larger machine has far more free memory than the console takes. */
@@ -31,6 +32,20 @@ void arch_console_putc(char ch);
 const char *arch_description(void);
 /* Stops this CPU for good, with interrupts off. */
 __attribute__((noreturn)) void arch_halt(void);
+/* One page under each kernel stack, to be left unmapped so that running off the
+ * stack faults. Each CPU's entry code lays the stacks out. */
+extern char arch_boot_stack_guard[], arch_fault_stack_guard[];
+/* Null if this CPU, as the bootloader set it up, can run on PARAMA's tables;
+ * otherwise why not. */
+const char *arch_paging_problem(void);
+/* Maps into vm what this CPU's code uses besides the kernel and RAM. */
+bool arch_map_devices(vm_t *vm);
+/* Moves this CPU onto vm's tables and turns on the protections it has. */
+void arch_activate(const vm_t *vm);
+/* Logs "[cpu] Protections: ..." from what the CPU says is on. */
+void arch_report_protections(void);
+/* For fault test builds: pushes onto the stack until something stops it. */
+__attribute__((noreturn)) void arch_overflow_stack(void);
 /* For fault test builds: puts known values in two registers, then reads an
  * address that is not mapped. Returns only if nothing faulted. */
 void arch_fault_test(void);

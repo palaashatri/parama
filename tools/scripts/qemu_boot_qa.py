@@ -8,8 +8,12 @@ Called by run_qemu_qa.sh once per run. Exit 0 only if every check passes:
   * a screendump was captured (PPM for checking, PNG kept as evidence)
   * the screendump equals the host reference render pixel-for-pixel
   * --expect-cpu: the kernel names that CPU and privilege level
-  * --expect-fault: after booting, the kernel catches a bad read and describes it,
-    including the two register values the test planted
+  * --expect-protections: the kernel reports exactly those CPU protections
+  * --expect-fault KIND: after booting, the kernel catches that bad access and
+    describes it: read (an unmapped address, with two planted register values),
+    write (its own code), alias (its code through the direct map), run (its own
+    data), stack (into the guard page under
+    the stack), stale (a page it has just unmapped)
 This is QEMU evidence only; it does not replace the VirtualBox gate.
 """
 import argparse
@@ -26,23 +30,77 @@ MARKERS = [
     b'[kernel] PARAMA OS starting',
     b'[memory] Boot frame smoke test passed',
     b'[memory] Frame manager self-test passed',
+    b'[memory] Kernel page tables in use',
     b'[kernel] Boot diagnostic framebuffer drawn',
     b'[kernel] BOOT_OK',
 ]
-# What PARAMA_FAULT_TEST kernels must print: the fault, its address, and the
-# registers the test filled in. The captured group is the error code or syndrome.
+# What PARAMA_FAULT_TEST kernels must print: the access they are about to make,
+# then one report of the fault. Groups: error code or syndrome, faulting address,
+# instruction address.
+TARGET_RE = re.compile(rb'\[kernel\] Fault test: (\w+) at 0x([0-9a-f]{16})\r?\n')
 FAULTS = {
     # Vector 4 is a synchronous exception from the kernel itself.
     'arm64': (re.compile(rb'\[kernel\]\[FATAL\] CPU fault: synchronous, vector 4\r?\n'
-                         rb'\[kernel\] ESR 0x([0-9a-f]{16}) FAR 0x00005ead00000000 ELR 0xffffffff8[0-9a-f]{7}\r?\n'),
-              [b'X00 0x00005ead00000000', b'X20 0x1111111111111111', b'X21 0x2222222222222222',
-               b'[kernel] SP 0xffff']),
+                         rb'\[kernel\] ESR 0x([0-9a-f]{16}) FAR 0x([0-9a-f]{16}) ELR 0x([0-9a-f]{16})\r?\n'),
+              [b'[kernel] SP 0xffff']),
     # CS 8 shows that PARAMA's own descriptor table is in use.
     'x86_64': (re.compile(rb'\[kernel\]\[FATAL\] CPU fault: page fault, vector 14\r?\n'
-                          rb'\[kernel\] ERR 0x([0-9a-f]{16}) CR2 0x00005ead00000000 RIP 0xffffffff8[0-9a-f]{7}\r?\n'),
-               [b'RAX 0x00005ead00000000', b'R12 0x1111111111111111', b'R13 0x2222222222222222',
-                b'[kernel] CS 0x0000000000000008', b' RSP 0xffff']),
+                          rb'\[kernel\] ERR 0x([0-9a-f]{16}) CR2 0x([0-9a-f]{16}) RIP 0x([0-9a-f]{16})\r?\n'),
+               [b'[kernel] CS 0x0000000000000008', b' RSP 0xffff']),
 }
+PLANTED = {
+    'arm64': [b'X00 0x00005ead00000000', b'X20 0x1111111111111111', b'X21 0x2222222222222222'],
+    'x86_64': [b'RAX 0x00005ead00000000', b'R12 0x1111111111111111', b'R13 0x2222222222222222'],
+}
+# x86-64 page fault error bits: 1 present, 2 write, 16 instruction fetch.
+X86_CODES = {'read': 0, 'write': 3, 'alias': 3, 'run': 0x11, 'stack': 2, 'stale': 0}
+# ARM64 syndrome: class (0x25 data, 0x21 instruction abort, same level), fault
+# kind without the table level (0x04 nothing mapped, 0x0c not allowed), and
+# whether it was a write.
+ARM64_CODES = {'read': (0x25, 0x04, 0), 'write': (0x25, 0x0c, 1), 'alias': (0x25, 0x0c, 1), 'run': (0x21, 0x0c, 0),
+               'stack': (0x25, 0x04, 1), 'stale': (0x25, 0x04, 0)}
+
+
+# Where each CPU's kernel half starts, as arch_kernel_base() says.
+KERNEL_HALF = {'arm64': 0xffff000000000000, 'x86_64': 0xffff800000000000}
+IMAGE = 0xffffffff80000000
+
+
+def check_fault(log, arch, kind):
+    pattern, lines = FAULTS[arch]
+    target = TARGET_RE.search(log)
+    if not target or target.group(1).decode() != kind:
+        return f'the kernel did not announce the {kind} test'
+    fault = pattern.search(log, target.end())
+    if not fault or log.count(b'[FATAL]') != 1 or b'Fault report complete' not in log:
+        return f'the deliberate {kind} fault was not reported exactly once as expected'
+    at = int(target.group(2), 16)
+    code, address, instruction = (int(g, 16) for g in fault.groups())
+    if kind == 'read' and at != 0x00005ead00000000:
+        return f'the read test used another address, {at:#x}'
+    if kind != 'read' and at < KERNEL_HALF[arch]:
+        return f'the {kind} test did not use a kernel address: {at:#x}'
+    if kind == 'alias' and at >= IMAGE:
+        return f'the alias test used the kernel image itself, {at:#x}'
+    if not (at <= address < at + 4096 if kind == 'stack' else address == at):
+        return f'fault address {address:#x} is not the tested {at:#x}'
+    if kind == 'run' and instruction != at:
+        return f'the fault was not on fetching {at:#x} but at {instruction:#x}'
+    if kind != 'run' and not IMAGE <= instruction < IMAGE + 0x10000000:
+        return f'the faulting instruction {instruction:#x} is not the kernel'
+    if arch == 'arm64':
+        seen = (code >> 26, code & 0x3c, 0 if code >> 26 == 0x21 else code >> 6 & 1)
+        if seen != ARM64_CODES[kind]:
+            return f'unexpected syndrome {code:#x} for {kind}'
+    elif code != X86_CODES[kind]:
+        return f'unexpected error code {code:#x} for {kind}'
+    lines = lines + (PLANTED[arch] if kind == 'read' else [])
+    missing = [r.decode() for r in lines if r not in log[fault.end():]]
+    if missing:
+        return f'fault report lacks {", ".join(missing)}'
+    return None
+
+
 FB_RE = re.compile(rb'\[kernel\] Framebuffer: (\d+)x(\d+)x(\d+) pitch (\d+)')
 
 
@@ -121,7 +179,9 @@ def main():
     ap.add_argument('--arch', choices=['x86_64', 'arm64'], default='x86_64')
     ap.add_argument('--el2', action='store_true', help='arm64: start at EL2, like many real boards')
     ap.add_argument('--expect-cpu', default='')
-    ap.add_argument('--expect-fault', action='store_true')
+    ap.add_argument('--expect-protections', default='')
+    ap.add_argument('--expect-fault', choices=sorted(X86_CODES), default='')
+    ap.add_argument('--cpu', default='', help='QEMU CPU model, instead of the default')
     ap.add_argument('--timeout', type=float, default=35)
     a = ap.parse_args()
 
@@ -138,14 +198,14 @@ def main():
             # EL2 entry needs a CPU with VHE, which cortex-a57 lacks.
             machine = ['qemu-system-aarch64', '-machine',
                        'virt,gic-version=3,acpi=off' + (',virtualization=on' if a.el2 else ''),
-                       '-cpu', 'max' if a.el2 else 'cortex-a57', '-device', 'ramfb',
+                       '-cpu', a.cpu or ('max' if a.el2 else 'cortex-a57'), '-device', 'ramfb',
                        '-bios', a.firmware, '-device', 'virtio-scsi-pci',
                        '-drive', f'if=none,id=cd,media=cdrom,format=raw,readonly=on,file={a.iso}',
                        '-device', 'scsi-cd,drive=cd,bootindex=0']
         else:
             machine = ['qemu-system-x86_64', '-machine', 'q35', '-device', 'VGA',
                        '-drive', f'if=pflash,format=raw,readonly=on,file={a.firmware}',
-                       '-cdrom', a.iso, '-boot', 'order=d']
+                       '-cdrom', a.iso, '-boot', 'order=d'] + (['-cpu', a.cpu] if a.cpu else [])
         qemu = subprocess.Popen(machine + [
             '-m', '512M', '-smp', '1', '-nodefaults', '-display', 'none',
             '-serial', f'file:{a.log}', '-no-reboot', '-no-shutdown',
@@ -187,18 +247,9 @@ def main():
             shutil.move(png_tmp, a.png)
 
         if a.expect_fault:
-            pattern, registers = FAULTS[a.arch]
-            fault = pattern.search(log)
-            if not fault or log.count(b'[FATAL]') != 1 or b'Fault report complete' not in log:
-                return fail('the deliberate bad read was not reported exactly once as expected')
-            code = int(fault.group(1), 16)
-            # ARM64: class 0x25 is a data abort from the same level. x86-64: a
-            # kernel read of a page that is not present has no error bits set.
-            if (code >> 26 != 0x25) if a.arch == 'arm64' else (code != 0):
-                return fail(f'unexpected fault code 0x{fault.group(1).decode()}')
-            missing = [r.decode() for r in registers if r not in log[fault.end():]]
-            if missing:
-                return fail(f'fault report lacks {", ".join(missing)}')
+            problem = check_fault(log, a.arch, a.expect_fault)
+            if problem:
+                return fail(problem)
         elif b'[kernel][FATAL]' in log:
             return fail('kernel reported [kernel][FATAL]')
         pos = 0
@@ -209,6 +260,8 @@ def main():
             pos = found + len(marker)
         if a.expect_cpu and f'[kernel] CPU: {a.expect_cpu}\r\n'.encode() not in log:
             return fail(f'kernel did not report CPU {a.expect_cpu!r}')
+        if a.expect_protections and f'[cpu] Protections: {a.expect_protections}\r\n'.encode() not in log:
+            return fail(f'kernel did not report protections {a.expect_protections!r}')
         m = FB_RE.search(log)
         if not m:
             return fail('kernel did not report its framebuffer mode')
@@ -228,7 +281,7 @@ def main():
             return fail(f'screen differs from reference render in {diff} of {w * h} pixels')
         print(f'[QEMU][PASS] {fb_w}x{fb_h}x{bpp} pitch {pitch}: markers ordered, '
               f'screen matches reference pixel-for-pixel'
-              + (', bad read reported' if a.expect_fault else ''))
+              + (f', bad {a.expect_fault} reported' if a.expect_fault else ''))
         return 0
 
 
