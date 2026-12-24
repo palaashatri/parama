@@ -51,6 +51,7 @@ protected:
     // A frame for a list in this view, moved by how far it has been scrolled.
     Frame scrolled(Frame& f, Rect view, float content_height);
     void scroll_to_top();
+    void scroll_to_end(); // at the next layout, as far down as the list goes
     // Called during build by a screen that is swiped through sideways.
     void on_swipe(std::function<void(int)> swipe) { swipe_ = std::move(swipe); }
     Font& font() { return *font_; }
@@ -68,5 +69,6 @@ private:
     enum class Gesture { none, undecided, scroll, turn, held } gesture_ = Gesture::none;
     Vec2 start_{}, at_{};
     float pressed_ = 0, speed_x_ = 0, speed_y_ = 0, since_ = 0;
+    bool to_end_ = false;
 };
 } // namespace parama::ui

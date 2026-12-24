@@ -33,7 +33,7 @@ class Line {
 public:
     enum class Call { none, calling, ringing, connected };
     struct Text { std::string number, body; };
-    virtual std::string_view name() const = 0;
+    virtual std::string_view warning() const = 0; // shown wherever a call or text is made
     virtual bool dial(std::string_view number) = 0;
     virtual void answer() = 0;
     virtual void hang_up() = 0;

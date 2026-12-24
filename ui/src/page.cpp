@@ -143,8 +143,10 @@ void Page::commands(Frame& f, Rect area, std::initializer_list<Command> all) {
 Frame Page::scrolled(Frame& f, Rect view, float content_height) {
     Scroller& s = scroll_[current_];
     s.limit = std::max(0.0f, content_height - view.h);
+    if (to_end_) { s.offset = s.limit; s.velocity = 0; to_end_ = false; }
     if (s.resting()) s.offset = std::min(s.offset, s.limit);
     return f.clipped(view).moved(turn_.value * view.w * 0.6f, -s.offset);
 }
-void Page::scroll_to_top() { for (Scroller& s : scroll_) { s.offset = 0; s.velocity = 0; } }
+void Page::scroll_to_top() { to_end_ = false; for (Scroller& s : scroll_) { s.offset = 0; s.velocity = 0; } }
+void Page::scroll_to_end() { to_end_ = true; }
 } // namespace parama::ui

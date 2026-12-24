@@ -38,6 +38,7 @@ target_include_directories(parama-policy PUBLIC ${ROOT}/services/app-policy/incl
 add_library(parama-apps STATIC
   ${ROOT}/apps/src/calculator.cpp ${ROOT}/apps/src/clock.cpp ${ROOT}/apps/src/files.cpp
   ${ROOT}/apps/src/media.cpp ${ROOT}/apps/src/music.cpp ${ROOT}/apps/src/videos.cpp
+  ${ROOT}/apps/src/phone.cpp ${ROOT}/apps/src/messages.cpp
   ${ROOT}/apps/src/notes.cpp ${ROOT}/apps/src/photos.cpp ${ROOT}/apps/src/settings.cpp)
 target_include_directories(parama-apps PUBLIC ${ROOT}/apps/include)
 target_link_libraries(parama-apps PUBLIC parama-ui parama-policy)
@@ -69,6 +70,9 @@ target_link_libraries(apps-test PRIVATE parama-apps)
 add_executable(media-test ${ROOT}/tools/tests/test_media.cpp media_files.cpp)
 target_include_directories(media-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(media-test PRIVATE parama-apps)
+add_executable(comms-test ${ROOT}/tools/tests/test_comms.cpp practice_line.cpp)
+target_include_directories(comms-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(comms-test PRIVATE parama-apps)
 add_executable(hardening-test ${ROOT}/tools/tests/test_hardening.cpp sample.cpp)
 target_include_directories(hardening-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(hardening-test PRIVATE parama-desktop)
