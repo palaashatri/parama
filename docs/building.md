@@ -74,6 +74,7 @@ CI runs both gates on every pull request with three boots per mode, and ten on `
 
 In one checkout, one build runs at a time and a boot run waits for a build to finish, so
 it never tests files from two builds. The boots themselves do not hold up a build.
+A boot run that is refused leaves the last report where it was.
 
 ## Windows and virtual machine rules
 
