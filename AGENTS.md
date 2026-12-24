@@ -60,7 +60,8 @@ framebuffer diagnostic splash, and a deliberate halt. Everything specific to one
 CPU is behind `kernel/include/parama/arch.h`. On ARM64 a CPU fault is caught, and
 it is described only once the serial console is up, which needs a PL011 directly
 under the device tree root; otherwise the kernel just halts. A port that can be
-read but faults when written stops the boot with nothing shown. On x86-64 fault
+read but faults when written is not handled: the boot may stop before or after
+the screen appears. On x86-64 fault
 handling arrives with the IDT in M2. A
 read-only bootloader-provided memory map is not a persistent allocator state;
 only `LIMINE_MEMMAP_USABLE` regions may be allocated. No interrupts are enabled
@@ -760,9 +761,10 @@ to be written for both.
 
 - CPU-specific code stays in `kernel/arch/`, behind one interface shared by both
   CPUs: `kernel/include/parama/arch.h`. Everything above it is common code, and
-  `check.sh` fails if assembly or a PC serial port number appears there. It cannot
-  recognise every device address, so review for those. Extend the interface
-  at the start of each milestone, before writing either CPU's side.
+  `check.sh` fails if assembly, or a PC serial port number written in hexadecimal
+  or as `COM1 +`, appears there. It cannot recognise every device address, so
+  review for those. Extend the interface at the start of each milestone, before
+  writing either CPU's side.
 - Limine may enter at EL1, or at EL2 with VHE. Both must keep working; the boot
   gate covers both.
 - Never hard-code the page size. Support 4 KB and 16 KB.
