@@ -10,6 +10,7 @@ cp -r -- "$ROOT/tools" "$ROOT/kernel" "$ROOT/third_party" "$copy/"
 echo 'not a kernel' > "$copy/file"
 iso() { # <output> <path inside>
     mkdir -p "$(dirname "$1")"
+    rm -f -- "$1" # xorriso will not write over an image it did not make blank
     xorriso -outdev "$1" -map "$copy/file" "$2" >/dev/null 2>&1
 }
 failed=0 checked=0
@@ -40,5 +41,45 @@ refused arm64 qemu-arm64 'was not built together with'
 # Either CPU: an ISO with no kernel in it.
 iso "$copy/build/parama.iso" /other
 refused x86_64 qemu 'No /boot/kernel.elf'
-[[ $failed -eq 0 ]] && echo "[QA-REPORT][PASS] a refused boot run keeps the last report ($checked CPUs)"
+# A caller's ISO beside the report is the caller's: the run must not remove it.
+mine="$copy/build/qa/qemu.next/mine.iso"
+iso "$mine" /other
+status=0
+bash "$copy/tools/scripts/run_qemu_qa.sh" "$mine" >"$copy/mine.log" 2>&1 || status=$?
+if [[ ! -f "$mine" ]]; then
+    echo "[QA-REPORT][FAIL] a boot run removed the ISO it was given" >&2
+    failed=1
+fi
+# The last report survives a run that stops while putting the new one in place,
+# and a second run that stops the same way.
+if ! grep -qE 'Missing prerequisite|No UEFI firmware' "$copy/x86_64.log"; then
+    mkdir -p "$copy/bin"
+    cat > "$copy/bin/mv" <<SHIM
+#!/bin/sh
+# Stands in for a move that fails: any staged report onto the report folder.
+for last; do :; done
+case "\$last" in */build/qa/qemu) case "\$*" in *qemu.next*) exit 1 ;; esac ;; esac
+exec $(command -v mv) "\$@"
+SHIM
+    chmod +x "$copy/bin/mv"
+    iso "$copy/build/parama.iso" /boot/kernel.elf
+    rm -rf -- "$copy/build/qa"
+    mkdir -p "$copy/build/qa/qemu"
+    echo 'the last run' > "$copy/build/qa/qemu/summary.txt"
+    for attempt in 1 2; do
+        status=0
+        PATH="$copy/bin:$PATH" bash "$copy/tools/scripts/run_qemu_qa.sh" >"$copy/mv.log" 2>&1 || status=$?
+        if [[ $status -eq 0 ]] || ! grep -qsx 'the last run' "$copy"/build/qa/qemu{,.old}/summary.txt; then
+            echo "[QA-REPORT][FAIL] attempt $attempt: a failed move lost the last report (exit $status)" >&2
+            tail -3 "$copy/mv.log" >&2
+            failed=1
+            break
+        fi
+    done
+fi
+if [[ $checked -eq 0 ]]; then
+    echo '[QA-REPORT][SKIP] no QEMU or firmware for either CPU; nothing was checked'
+elif [[ $failed -eq 0 ]]; then
+    echo "[QA-REPORT][PASS] a refused or interrupted boot run keeps the last report ($checked CPUs)"
+fi
 exit $failed

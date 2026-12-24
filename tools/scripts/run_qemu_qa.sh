@@ -8,9 +8,9 @@
 #   --resolution WxH  also boot an ISO variant requesting this Limine mode;
 #                     repeatable. Fails if the kernel reports a different mode.
 # Always boots ISO (default: that CPU's ISO under build/) at the firmware's default
-# mode. Resolution variants use the kernel taken out of that ISO. The arm64 fault
-# image must have been built together with that kernel; nothing else in the ISO is
-# compared with it. Each boot is a fresh QEMU process (cold power-on) and must
+# mode. Resolution variants use the ISO's /boot/kernel.elf. The arm64 fault image
+# must have been built together with that file; which file the ISO's boot entry
+# loads is not checked. Each boot is a fresh QEMU process (cold power-on) and must
 # show ordered serial markers, no fatal, and a screendump identical to a host
 # render of the same kernel display code.
 #
@@ -66,13 +66,13 @@ done
 mkdir -p "$(dirname "$QA")"
 exec 9>"$QA.lock"
 flock -n 9 || { echo "[QEMU][ERROR] Another $ARCH boot QA is running in this checkout" >&2; exit 2; }
-# Make everything ready beside the last report. It is replaced only once this run
-# is sure to boot something.
+# Make everything ready beside the last report, in a folder no one else has: an
+# ISO the caller keeps under build/ must not be swept away. The report is replaced
+# only once this run is sure to boot something.
 REPORT="$QA"
-QA="$REPORT.next"
-trap 'rm -rf -- "$REPORT.next"' EXIT
-rm -rf -- "$QA"
-mkdir -p "$QA"
+QA="$(mktemp -d "$REPORT.next.XXXXXX")"
+STAGING="$QA"
+trap 'rm -rf -- "$STAGING"' EXIT
 RENDERER="$QA/render_splash"
 cc -std=c2x -O1 -Wall -Wextra -Werror -I"$ROOT/kernel/include" -I"$ROOT/third_party" \
     "$ROOT/tools/tests/render_splash.c" "$ROOT/kernel/core/display/boot_display.c" -o "$RENDERER"
@@ -111,8 +111,14 @@ fi
 
 exec 8>&- # every file to be booted is now under $QA
 
-rm -rf -- "$REPORT"
+# Set the last report aside until the new one is in its place. A copy set aside by
+# a run that stopped here is left alone while it is the only one.
+if [[ -e "$REPORT" ]]; then
+    rm -rf -- "$REPORT.old"
+    mv -- "$REPORT" "$REPORT.old"
+fi
 mv -- "$QA" "$REPORT"
+rm -rf -- "$REPORT.old"
 CONFIGS=("${CONFIGS[@]//"$QA"/"$REPORT"}")
 ISO="$REPORT/tested.iso"
 RENDERER="$REPORT/render_splash"
@@ -122,7 +128,7 @@ QA="$REPORT"
     echo "PARAMA QEMU boot QA, $ARCH ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
     echo "kernel sha256: $kernel_sha (taken from the ISO)"
     echo "iso sha256:    $(sha256sum "$ISO" | cut -d' ' -f1)"
-    [[ "$ARCH" != arm64 ]] || echo "fault iso:     $fault_sha (built with the tested kernel)"
+    [[ "$ARCH" != arm64 ]] || echo "fault iso:     $fault_sha (built with /boot/kernel.elf; boot entry not checked)"
     echo "firmware:      $firmware"
     echo "emulator:      $("$EMULATOR" --version | head -1)"
     echo "runs per configuration: $RUNS"

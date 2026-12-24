@@ -11,9 +11,9 @@ to be written for both.
 - CPU-specific code stays in `kernel/arch/`, behind one interface shared by both
   CPUs: `kernel/include/parama/arch.h`. Everything above it is common code.
   `check.sh` fails if that code holds assembly files, inline assembly in any
-  spelling, or the PC serial port numbers; it cannot recognise every device
-  address. Extend the interface at the start of each milestone, before writing
-  either CPU's side.
+  spelling, or the PC serial port numbers written in hexadecimal or as `COM1 +`;
+  it cannot recognise every device address. Extend the interface at the start of
+  each milestone, before writing either CPU's side.
 - Limine may enter at EL1, or at EL2 with VHE. Both must keep working; the boot
   gate covers both.
 - Never hard-code the page size. Support 4 KB and 16 KB.

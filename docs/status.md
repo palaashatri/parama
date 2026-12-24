@@ -45,7 +45,8 @@ framebuffer diagnostic splash, and a deliberate halt. Everything specific to one
 CPU is behind `kernel/include/parama/arch.h`. On ARM64 a CPU fault is caught, and
 it is described only once the serial console is up, which needs a PL011 directly
 under the device tree root; otherwise the kernel just halts. A port that can be
-read but faults when written stops the boot with nothing shown. On x86-64 fault
+read but faults when written is not handled: the boot may stop before or after
+the screen appears. On x86-64 fault
 handling arrives with the IDT in M2. A
 read-only bootloader-provided memory map is not a persistent allocator state;
 only `LIMINE_MEMMAP_USABLE` regions may be allocated. No interrupts are enabled
