@@ -10,6 +10,7 @@ std::vector<Spot> Page::layout(Canvas* canvas, Rect area) {
     if (!font_ || !device_) return spots;
     area_ = area;
     count_ = 1;
+    swipe_ = {};
     Frame frame(canvas, *font_, *device_, spots);
     Frame inside = frame.clipped(area);
     build(inside, area);
@@ -31,7 +32,7 @@ void Page::show_page(int page) {
 }
 void Page::pointer_down(Vec2 at, Rect area) {
     if (gesture_ != Gesture::none) return;
-    area_ = area;
+    layout(nullptr, area); // what is under the finger now: headings, swipes
     start_ = at_ = at;
     pressed_ = since_ = speed_x_ = speed_y_ = 0;
     gesture_ = Gesture::undecided;
@@ -49,7 +50,7 @@ void Page::pointer_move(Vec2 at) {
     since_ = 0;
     at_ = at;
     if (gesture_ == Gesture::undecided && std::hypot(total.x, total.y) > kSlop)
-        gesture_ = count_ > 1 && std::fabs(total.x) > std::fabs(total.y) * 1.2f ? Gesture::turn : Gesture::scroll;
+        gesture_ = (count_ > 1 || swipe_) && std::fabs(total.x) > std::fabs(total.y) * 1.2f ? Gesture::turn : Gesture::scroll;
     if (gesture_ == Gesture::scroll) scroll_[current_].drag(-step.y);
 }
 void Page::pointer_up() {
@@ -62,10 +63,14 @@ void Page::pointer_up() {
         const float travel = at_.x - start_.x;
         if (std::fabs(speed_x_) > 260 || std::fabs(travel) > area_.w * 0.3f) {
             const int step = (std::fabs(speed_x_) > 260 ? speed_x_ : travel) < 0 ? 1 : -1;
-            const int next = (current_ + step + count_) % count_;
-            turn_.value = static_cast<float>(step);
-            turn_.velocity = turn_.target = 0;
-            current_ = next;
+            if (swipe_) {
+                const auto swipe = swipe_; // the call lays the screen out again
+                swipe(step);
+            } else {
+                current_ = (current_ + step + count_) % count_;
+                turn_.value = static_cast<float>(step);
+                turn_.velocity = turn_.target = 0;
+            }
         }
     }
     if (g == Gesture::undecided && pressed_ >= 0) {
@@ -79,6 +84,7 @@ void Page::pointer_cancel() {
 }
 void Page::advance(float seconds) {
     const float dt = std::clamp(seconds, 0.0f, 0.25f);
+    tick(dt);
     if (gesture_ != Gesture::none) {
         since_ += dt;
         const bool waiting = pressed_ >= 0 && pressed_ < kHold;
@@ -130,7 +136,7 @@ void Page::commands(Frame& f, Rect area, std::initializer_list<Command> all) {
         const float centre = x + w / 2;
         f.icon(c.icon, {centre - 11, bar.y + 9, 22, 22}, rgb(0xffffff), 3.4f);
         f.text_centre(c.label, centre, bar.y + 50, {14, Weight::regular, rgb(0xffffff)});
-        f.spot(std::string(c.label), {x, bar.y, w, bar.h}, c.run);
+        f.spot(std::string(c.name.empty() ? c.label : c.name), {x, bar.y, w, bar.h}, c.run);
         x += w;
     }
 }
