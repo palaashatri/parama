@@ -15,7 +15,7 @@ struct Screen {
     Rect area = kPhoneArea;
     ui::Surface surface{700, 844};
     void wait(float seconds = 0.6f) { for (float t = 0; t < seconds; t += kFrame) page.advance(kFrame); }
-    void draw() { ui::Canvas c(surface); page.draw(c, area); }
+    void draw() { surface.resize(surface.width(), surface.height()); ui::Canvas c(surface); page.draw(c, area); } // onto a clean surface
     Rect find(std::string_view name) {
         for (const Element& e : page.elements(area)) if (e.name.starts_with(name)) return e.area;
         return {};
