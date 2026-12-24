@@ -72,6 +72,9 @@ The firmware offers no mode below 640x480, so `320x200` is covered only by a uni
 
 CI runs both gates on every pull request with three boots per mode, and ten on `main`.
 
+In one checkout, one build runs at a time and a boot run waits for a build to finish, so
+it never tests files from two builds. The boots themselves do not hold up a build.
+
 ## See the Start screen on a PC
 
 The Start screen runs in a window on Linux, or inside WSL2 on Windows 11, where the
