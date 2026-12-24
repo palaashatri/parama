@@ -15,3 +15,11 @@ FONT=third_party/sofia-sans/SofiaSans.ttf
 ./build/preview-checked/apps-test "$FONT"
 ./build/preview-checked/start-test "$FONT" "${1:-4000}"
 ./build/preview-checked/desktop-test "$FONT"
+./build/preview-checked/hardening-test "$FONT"
+# The build as it is used, without the sanitizers: its protections are proved by
+# reading the programs and by trying to get past each one.
+cmake -S tools/preview -B build/preview-hardened -G Ninja -DCMAKE_CXX_COMPILER=clang++ \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON >/dev/null
+cmake --build build/preview-hardened
+python3 tools/tests/check_hardening.py build/preview-hardened
+./build/preview-hardened/hardening-test "$FONT"
