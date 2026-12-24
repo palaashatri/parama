@@ -16,6 +16,7 @@ struct Device {
     bool start_wallpaper = false;  // the wallpaper behind Start, instead of black
     int wallpaper = 0;             // which of start::Scene
     float hour = 22.8f;
+    int year = 2026, month = 12, day = 23;
     std::string clock = "22:48", date = "Wednesday, 23 December";
     // Flight mode switches every radio off.
     void set_flight(bool on) { flight = on; if (on) wifi = bluetooth = false; else wifi = true; }

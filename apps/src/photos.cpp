@@ -16,6 +16,37 @@ bool contains(std::string_view name, std::string_view typed) {
 Photos::Photos() {
     for (int i = 0; i < kPictures; ++i) photos_.push_back({i, i < 3 ? "Sunday, 20 December" : "Last week", false});
 }
+void Photos::draw_photo(Frame& f, Rect area, const Photo& photo) const {
+    if (!photo.taken) return f.picture(area, photo.picture);
+    // A taken picture fills its frame, cut at the edges like the built-in ones.
+    Frame inside = f.clipped(area);
+    Canvas* c = inside.canvas();
+    if (!c) return;
+    const Surface& s = *photo.taken;
+    const float k = std::max(area.w / static_cast<float>(s.width()), area.h / static_cast<float>(s.height()));
+    const float w = static_cast<float>(s.width()) * k, h = static_cast<float>(s.height()) * k;
+    const float x = area.centre().x - w / 2, y = area.centre().y - h / 2;
+    c->project(s, {{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}});
+}
+void Photos::add(std::shared_ptr<const Surface> picture) {
+    if (!picture || picture->width() <= 0 || picture->height() <= 0) return;
+    // The oldest taken one makes room.
+    if (std::ranges::count_if(photos_, [](const Photo& p) { return p.taken != nullptr; }) >= static_cast<std::ptrdiff_t>(kMaxTaken)) {
+        for (std::size_t i = photos_.size(); i > 0; --i) {
+            if (!photos_[i - 1].taken) continue;
+            const int gone = static_cast<int>(i - 1);
+            photos_.erase(photos_.begin() + gone);
+            if (viewing_ == gone) viewing_ = -1;
+            else if (viewing_ > gone) --viewing_;
+            std::erase(selected_, gone);
+            for (int& s : selected_) if (s > gone) --s;
+            break;
+        }
+    }
+    photos_.insert(photos_.begin(), Photo{0, "Today", false, std::move(picture)});
+    if (viewing_ >= 0) ++viewing_; // the same one stays in front of the eyes
+    for (int& s : selected_) ++s;
+}
 bool Photos::back() {
     if (menu_) menu_ = false;
     else if (viewing_ >= 0) { viewing_ = -1; slideshow_ = false; }
@@ -57,7 +88,7 @@ void Photos::grid(Frame& f, Rect area) {
     auto tile = [&](int index, Rect r) {
         const Photo& p = photos_[static_cast<std::size_t>(index)];
         const bool picked = std::ranges::find(selected_, index) != selected_.end();
-        if (r.bottom() > top - 700 && r.y < bottom + 700) body.picture(r, p.picture);
+        if (r.bottom() > top - 700 && r.y < bottom + 700) draw_photo(body, r, p);
         if (picked) {
             body.outline(r.inset(2), 4, kWhite);
             body.icon(Icon::check, {r.x + 8, r.y + 8, 28, 28}, kWhite, 5);
@@ -145,7 +176,7 @@ void Photos::viewer(Frame& f, Rect area) {
     f.fill(area, rgb(0x000000));
     const float high = std::min(area.h - 2 * kCommands, area.w * 1.1f);
     const Rect picture{area.x, area.y + (area.h - kCommands - high) / 2, area.w, high};
-    f.picture(picture, p.picture);
+    draw_photo(f, picture, p);
     on_swipe([this, count](int step) { viewing_ = (viewing_ + step + count) % count; shown_for_ = 0; });
     f.text(p.group, area.x + 20, area.y + 30, {18, Weight::regular, kWhite});
     f.spot("Previous photo", {picture.x, picture.y, picture.w / 2, picture.h}, [this, count] { viewing_ = (viewing_ + count - 1) % count; });
@@ -164,7 +195,8 @@ void Photos::build(Frame& f, Rect area) {
     grid(f, area);
 }
 bool Photos::card(Frame& f, Rect area) {
-    f.picture(area, photos_.empty() ? 0 : photos_.front().picture);
+    if (photos_.empty()) f.picture(area, 0);
+    else draw_photo(f, area, photos_.front());
     return true;
 }
 } // namespace parama::apps

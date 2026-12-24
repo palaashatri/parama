@@ -128,6 +128,13 @@ void test_messages(ui::Font& f) {
     r.messages.type("x");
     r.messages.type("\n");
     CHECK(r.messages.messages("555-0199") == 1 && r.messages.threads() == 4);
+    CHECK(r.messages.back() && s.has("Dad") && s.has("Arjun"));
+    r.policy.set(2, Permission::contacts, false);
+    CHECK(!s.has("Meera") && !s.has("Dad") && !s.has("Arjun"));
+    for (const auto& l : r.messages.latest(5)) CHECK(l.who.starts_with("555-"));
+    CHECK(s.tap("New message") && !s.has("Arjun") && r.messages.back());
+    r.policy.set(2, Permission::contacts, true);
+    CHECK(s.has("555-0199") && s.tap("Dad")); // never a contact, so it keeps its number
     for (int i = 0; i < 700; ++i) r.messages.type("a");
     CHECK(r.messages.draft().size() == Messages::kMaxText);
     r.messages.crashed();
@@ -138,8 +145,6 @@ void test_messages(ui::Font& f) {
     CHECK(r.messages.threads() == Messages::kMaxThreads);
     r.messages.add(std::string(300, '9'), std::string(5000, 'b'), false, "1:00");
     CHECK(r.messages.latest(1).front().body.size() <= Messages::kMaxText);
-    r.policy.set(2, Permission::contacts, false);
-    CHECK(!s.has("Meera") && !s.has("Arjun"));
     s.area = {0, 0, 300, 316};
     s.named();
 

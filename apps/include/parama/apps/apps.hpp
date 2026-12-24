@@ -3,6 +3,7 @@
 // Their data lives in memory: there is no storage service yet.
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include "parama/policy/permissions.hpp"
@@ -180,6 +181,8 @@ class Photos : public ui::Page {
 public:
     Photos();
     std::function<void()> open_camera; // set by whoever can start the camera
+    static constexpr std::size_t kMaxTaken = 50;
+    void add(std::shared_ptr<const ui::Surface> picture); // one just taken
     bool back() override;
     bool card(ui::Frame& f, ui::Rect area) override;
     void tick(float seconds) override;
@@ -195,7 +198,9 @@ private:
         int picture = 0;
         std::string group;
         bool favourite = false;
+        std::shared_ptr<const ui::Surface> taken = {}; // from the camera, instead of a built-in one
     };
+    void draw_photo(ui::Frame& f, ui::Rect area, const Photo& photo) const;
     void grid(ui::Frame& f, ui::Rect area);
     void viewer(ui::Frame& f, ui::Rect area);
     std::vector<Photo> photos_;
