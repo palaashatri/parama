@@ -15,7 +15,10 @@
 # render of the same kernel display code.
 #
 # Evidence: build/qa/qemu/<config>/run-NN.com1.log and run-NN.png, plus
-# build/qa/qemu/summary.txt (build/qa/qemu-arm64/ for arm64).
+# build/qa/qemu/summary.txt (build/qa/qemu-arm64/ for arm64). That report is
+# replaced only by a run that reaches its end; one that stops earlier leaves it,
+# and leaves its own logs in build/qa/qemu.next.*/. An ISO kept inside the report
+# folders is refused, since they are removed.
 # build/qemu-com1.log is the last x86_64 log (CI artifact).
 # One run per CPU at a time in a checkout; a second one is refused. A run waits for
 # a build in progress, and builds wait while it takes its copies.
@@ -30,7 +33,7 @@ while [[ $# -gt 0 ]]; do
         --arch) ARCH="${2:?--arch needs a value}"; shift 2 ;;
         --runs) RUNS="${2:?--runs needs a value}"; shift 2 ;;
         --resolution) RESOLUTIONS+=("${2:?--resolution needs a value}"); shift 2 ;;
-        -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}"; exit 0 ;;
         -*) echo "[QEMU][ERROR] Unknown option: $1" >&2; exit 2 ;;
         *) ISO="$1"; shift ;;
     esac
@@ -61,14 +64,24 @@ for path in "${FIRMWARES[@]}"; do
 done
 [[ -n "$firmware" ]] || { echo '[QEMU][ERROR] No UEFI firmware found for this CPU' >&2; exit 2; }
 
-# The copies, logs and report under $QA belong to one run, so hold a lock on it.
-# The lock sits beside $QA because $QA is replaced below.
+# The report folders are replaced at the end, so nothing given to this run may be
+# inside them, neither the file nor the name it was given by.
+for kept in "$QA" "$QA.old"; do
+    inside="$(realpath -m -- "$kept")"
+    for at in "$(realpath -- "$ISO")" "$(realpath -- "$(dirname -- "$ISO")")"; do
+        [[ "$at/" != "$inside"/* ]] || {
+            echo "[QEMU][ERROR] $ISO is inside $kept, which a run replaces; copy it elsewhere first" >&2; exit 2; }
+    done
+done
+
+# The report under $QA belongs to one run at a time, so hold a lock on it. The
+# lock sits beside $QA because $QA is replaced at the end.
 mkdir -p "$(dirname "$QA")"
 exec 9>"$QA.lock"
 flock -n 9 || { echo "[QEMU][ERROR] Another $ARCH boot QA is running in this checkout" >&2; exit 2; }
-# Make everything ready beside the last report, in a folder no one else has: an
-# ISO the caller keeps under build/ must not be swept away. The report is replaced
-# only once this run is sure to boot something.
+# Work beside the last report, in a folder no one else has: an ISO the caller
+# keeps under build/ must not be swept away. A refused run removes it again; one
+# that has started booting keeps it, for its logs.
 REPORT="$QA"
 QA="$(mktemp -d "$REPORT.next.XXXXXX")"
 STAGING="$QA"
@@ -111,18 +124,7 @@ fi
 
 exec 8>&- # every file to be booted is now under $QA
 
-# Set the last report aside until the new one is in its place. A copy set aside by
-# a run that stopped here is left alone while it is the only one.
-if [[ -e "$REPORT" ]]; then
-    rm -rf -- "$REPORT.old"
-    mv -- "$REPORT" "$REPORT.old"
-fi
-mv -- "$QA" "$REPORT"
-rm -rf -- "$REPORT.old"
-CONFIGS=("${CONFIGS[@]//"$QA"/"$REPORT"}")
-ISO="$REPORT/tested.iso"
-RENDERER="$REPORT/render_splash"
-QA="$REPORT"
+trap - EXIT # from here on there are logs worth keeping
 
 {
     echo "PARAMA QEMU boot QA, $ARCH ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
@@ -159,6 +161,17 @@ for config in "${CONFIGS[@]}"; do
     echo "[$label] $passed/$RUNS boots passed" | tee -a "$QA/summary.txt"
 done
 [[ "$ARCH" == x86_64 && -n "$last_log" && -f "$last_log" ]] && cp "$last_log" "$ROOT/build/qemu-com1.log"
+
+# The new report is complete: put it in place. $REPORT only ever holds a complete
+# one, so the spare is safe to remove when it exists; when it does not, the spare
+# may be the only report and stays until this one is in place.
+if [[ -e "$REPORT" ]]; then
+    rm -rf -- "$REPORT.old"
+    mv -- "$REPORT" "$REPORT.old"
+fi
+mv -- "$QA" "$REPORT"
+rm -rf -- "$REPORT.old"
+QA="$REPORT"
 if [[ $failures -ne 0 ]]; then
     echo "[QEMU][FAIL] $failures boot(s) failed; evidence in $QA" >&2
     exit 1
