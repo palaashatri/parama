@@ -238,6 +238,79 @@ void test_hostile_tile(ui::Font& f) { // whatever an app sends stays inside its 
     p.shell.pin(999, Size::large);
     CHECK(p.shell.grid().find(999) == nullptr);
 }
+// Every way around works by touch alone, and the buttons can be put away.
+void test_gestures(ui::Font& f) {
+    Phone p(f);
+    p.unlock();
+    p.tap(p.find("Settings").centre());
+    p.tap(p.find("Sound").centre());
+    p.drag({4, 400}, {140, 405}); p.release(); // in from the left edge: back one screen
+    CHECK(p.shell.view() == View::app && p.find("Sound").w > 0);
+    p.drag({386, 400}, {250, 405}); p.release(); // from the right edge: out of the app
+    CHECK(p.shell.view() == View::start);
+    p.tap(p.find("Files").centre());
+    p.drag({4, 400}, {24, 400}); p.release(); // too short to mean anything
+    CHECK(p.shell.view() == View::app);
+    p.drag({200, 830}, {200, 600}); p.release(); // up from the bottom: Start
+    CHECK(p.shell.view() == View::start);
+    p.tap(p.find("Files").centre());
+    p.drag({200, 830}, {200, 600}); p.wait(0.6f); // ... and resting there: the open apps
+    CHECK(p.shell.view() == View::switcher);
+    p.release();
+    CHECK(p.shell.view() == View::switcher);
+    p.shell.home(); p.wait(1);
+    p.drag({200, 830}, {200, 815}); p.release(); // a slip
+    CHECK(p.shell.view() == View::start);
+
+    p.shell.device().nav_buttons = false;
+    p.wait(0.5f);
+    CHECK(p.find("Back").w == 0 && p.find("All apps").w == 0);
+    p.drag({300, 400}, {20, 400}); p.release(); // the app list is a drag away
+    CHECK(p.shell.view() == View::list);
+    p.drag({200, 838}, {200, 600}); p.release();
+    CHECK(p.shell.view() == View::start);
+    p.tap({60, 830}); // where Back was
+    CHECK(p.shell.view() == View::start);
+    p.tap(p.find("Files").centre());
+    CHECK(p.shell.view() == View::app);
+    p.drag({4, 400}, {140, 400}); p.release();
+    CHECK(p.shell.view() == View::start);
+
+    p.shell.lock(); p.wait(1);
+    p.drag({4, 400}, {140, 400}); p.release(); // no gesture gets past the lock
+    CHECK(p.shell.view() == View::lock);
+}
+// The side buttons of a phone.
+void test_side_buttons(ui::Font& f) {
+    Phone p(f);
+    p.shell.set_reduce_motion(true); // so that only the volume changes the picture
+    p.unlock();
+    const int ringer = p.shell.device().ringer, media = p.shell.device().media_volume;
+    const ui::Surface before = p.shot();
+    p.shell.volume(1); p.wait(0.3f);
+    CHECK(p.shell.device().ringer == ringer + 1 && p.shell.device().media_volume == media);
+    CHECK(differences(before, p.shot(), {0, 36, kWidth, 80}) > 500); // it says how loud
+    p.wait(3);
+    CHECK(differences(before, p.shot(), {0, 36, kWidth, 80}) == 0);
+    p.shell.device().sounding = true; // something is playing
+    p.shell.volume(-1);
+    CHECK(p.shell.device().media_volume == media - 1 && p.shell.device().ringer == ringer + 1);
+    for (int i = 0; i < 40; ++i) p.shell.volume(1);
+    CHECK(p.shell.device().media_volume == 15);
+    for (int i = 0; i < 40; ++i) p.shell.volume(-1);
+    CHECK(p.shell.device().media_volume == 0);
+    CHECK(p.shell.next_frame_in() <= 0.1f); // sound has to be kept fed
+
+    p.shell.device().sounding = false;
+    p.shell.power(); p.wait(0.5f);
+    const ui::Surface off = p.shot();
+    CHECK(pixel(off, 200, 400) == 0xff000000u && std::isinf(p.shell.next_frame_in()));
+    p.drag({200, 700}, {200, 200}); p.release();
+    CHECK(p.shell.view() == View::lock);
+    CHECK(pixel(p.shot(), 200, 400) == 0xff000000u); // touches do not wake it
+    p.shell.power(); p.wait(0.5f);
+    CHECK(p.shell.view() == View::lock && pixel(p.shot(), 200, 400) != 0xff000000u);
+}
 void test_monkey(ui::Font& f, int steps) {
     for (unsigned seed = 1; seed <= 6; ++seed) {
         Phone p(f);
@@ -255,7 +328,7 @@ void test_monkey(ui::Font& f, int steps) {
             case 11: if (random() % 3 == 0) p.shell.back(); break;
             case 12: if (random() % 5 == 0) p.shell.home(); break;
             case 13: if (random() % 9 == 0) p.shell.set_reduce_motion(random() % 2 == 0); break;
-            case 14: if (random() % 6 == 0) p.shell.lock(); p.shell.set_scene(static_cast<Scene>(random() % kScenes)); break;
+            case 14: if (random() % 6 == 0) p.shell.lock(); if (random() % 9 == 0) p.shell.power(); if (random() % 5 == 0) p.shell.volume(random() % 2 ? 1 : -1); if (random() % 9 == 0) p.shell.device().nav_buttons = random() % 2 == 0; p.shell.set_scene(static_cast<Scene>(random() % kScenes)); break;
             default:
                 switch (random() % 24) {
                 case 0: case 1: case 2: case 3: p.shell.pin(static_cast<int>(random() % 14), static_cast<Size>(random() % 4)); break;
@@ -279,6 +352,7 @@ void test_monkey(ui::Font& f, int steps) {
         }
         p.shell.pointer_cancel();
         p.shell.set_reduce_motion(false);
+        if (!p.shell.screen_on()) p.shell.power();
         if (p.shell.view() == View::lock) p.unlock();
         p.wait(1);
         for (int i = 0; i < 8 && (p.shell.view() != View::start || p.shell.editing()); ++i) { p.shell.back(); p.wait(1); }
@@ -840,6 +914,8 @@ int main(int argc, char** argv) {
     test_tile_stays_inside(*font);
     test_app_motion(*font);
     test_tilt(*font);
+    test_gestures(*font);
+    test_side_buttons(*font);
     test_wallpaper(*font);
     test_monkey(*font, argc > 2 ? std::atoi(argv[2]) : 4000);
     if (failures == 0) std::printf("PASS  Start screen\n");

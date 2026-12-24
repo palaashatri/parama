@@ -96,6 +96,7 @@ void test_settings(ui::Font& f) {
     CHECK(s.tap("Sea") && device.wallpaper == 2);
     CHECK(app.back());
     CHECK(s.tap("Display and text size") && s.tap("Larger text") && device.text_scale > 1.2f);
+    CHECK(device.nav_buttons && s.tap("Navigation buttons") && !device.nav_buttons && s.tap("Navigation buttons") && device.nav_buttons);
     CHECK(s.tap("Reduce motion, off") && device.reduce_motion);
     const float before = device.brightness;
     CHECK(before < 0.7f && s.tap("Brightness full") && device.brightness > 0.95f);

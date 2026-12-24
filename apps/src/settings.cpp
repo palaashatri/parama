@@ -256,6 +256,7 @@ void Settings::build(Frame& f, Rect area) {
             choice(kScaleNames[i], std::fabs(own.text_scale - kScales[i]) < 0.01f, [&own, i] { own.text_scale = kScales[i]; });
         y += 8;
         y = toggle(body, area, y, "Reduce motion", "No page turns, flips or moving wallpaper", own.reduce_motion, [&own] { own.reduce_motion = !own.reduce_motion; });
+        y = toggle(body, area, y, "Navigation buttons", "Off: swipe up for Start, in from a side to go back", own.nav_buttons, [&own] { own.nav_buttons = !own.nav_buttons; });
         break;
     }
     case Screen::sound:

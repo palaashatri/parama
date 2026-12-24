@@ -35,7 +35,11 @@ public:
     void backspace();
     void back();
     void home();
-    void lock(); // the power button
+    void lock();
+    // The buttons on the side of a phone.
+    void power();          // screen off and locked, or on again
+    void volume(int step); // of what is playing, or else of the ringer
+    bool screen_on() const { return screen_on_; }
     void key(Key k); // for a keyboard: moves a highlight and activates it
     // Asks for a PIN after the swipe. The guard must outlive the shell.
     void set_guard(policy::Guard* guard, std::uint32_t seed);
@@ -84,11 +88,14 @@ private:
         std::string title = {}; // a heading in words, or a thing found inside an app
         float y = 0;
     };
-    enum class Gesture { none, undecided, scroll, page, carry, unlock, pull, push, forward, ignored };
+    enum class Gesture { none, undecided, scroll, page, carry, unlock, pull, push, forward, back, rise, ignored };
     void start();
     const App* app(int id) const { return session_->app(id); }
     ui::Rect home_rect(const Placement& p) const;
     ui::Rect tile_rect(int id) const;
+    float nav() const;          // the height of the strip at the bottom
+    bool back_swipes() const;   // a swipe in from a side means Back here
+    void volume_screen(ui::Frame& f);
     ui::Rect page_area() const;
     int tile_at(ui::Vec2 at) const;
     int list_row_at(ui::Vec2 at) const;
@@ -159,6 +166,9 @@ private:
     std::string pin_, keys_;
     // The touch in progress.
     Gesture gesture_ = Gesture::none;
+    int edge_ = 0;                // the touch began at the left (1) or right (-1) side
+    float volume_for_ = 0;        // how long the volume stays on screen
+    bool volume_media_ = false, buttons_ = true;
     ui::Vec2 start_{}, at_{}, grab_{};
     float pressed_for_ = 0, speed_x_ = 0, speed_y_ = 0, since_move_ = 0, page_from_ = 0, unlock_from_ = 0;
     int pressed_tile_ = -1;

@@ -7,7 +7,9 @@ namespace parama::ui {
 struct Device {
     bool wifi = true, bluetooth = false, flight = false, rotate = true;
     float brightness = 0.6f;
-    int ringer = 7, alarm_volume = 9, battery = 84;
+    int ringer = 7, alarm_volume = 9, media_volume = 8, battery = 84; // volumes 0..15
+    bool nav_buttons = true;       // Back, Start and All apps; gestures work either way
+    bool sounding = false;         // an app is playing sound
     Color accent = rgb(0x6D45E6);
     float text_scale = 1;          // 1, 1.15 or 1.3
     bool reduce_motion = false;

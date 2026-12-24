@@ -48,7 +48,7 @@ desktop screens at 1440x900. `parama-preview --boards` renders all 15, and they
 were compared with the canvas by eye. Where they differ on purpose: the app list
 and Start menu also list Browser; the app list has a control to sort by name,
 recent use or most used; the quick panel opens from the status bar and the open
-apps from holding Back; the desktop's Notes window has a "New note" button; and
+apps from holding Back or a swipe; Settings can put the three buttons away; the desktop's Notes window has a "New note" button; and
 `Tickets.pdf`, which one canvas screen shows and another does not, is left out.
 
 | Item ([interface.md](interface.md)) | Proof |
@@ -62,6 +62,8 @@ apps from holding Back; the desktop's Notes window has a "New note" button; and
 | Motion follows the finger, can be interrupted, and runs by the clock | `test_finger_tracking`, `test_interrupt`, `test_clock_not_frames` |
 | Apps open from their tile; tiles tilt; the list slides | `test_app_motion`, `test_tilt`, `test_drawer_motion` |
 | Reduce motion | `test_reduce_motion`, desktop `test_motion` |
+| Back, Start and open apps by button and by swipe | `test_gestures`, `test_switcher` |
+| Power and volume buttons (keys on a PC) | `test_side_buttons` |
 | Four live wallpapers: time of day, shift, low frame rate, stop when hidden | `test_wallpaper`, `test_rest` |
 | Lock screen, quick panel, open apps | `test_lock_screen`, `test_panel`, `test_switcher` |
 | Desktop: windows, taskbar, Start menu, search | desktop `test_board`, `test_windows`, `test_menu` |

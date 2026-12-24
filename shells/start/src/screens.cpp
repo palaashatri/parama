@@ -35,17 +35,36 @@ void Shell::bars(Frame& f) {
         font_.draw(*c, battery, right, 23, s);
         const char* network = d.flight ? "Flight mode" : d.wifi ? "Wi-Fi" : "";
         font_.draw(*c, network, right - 12 - font_.width(network, s), 23, s);
-        c->fill({0, height_ - kNav, width_, kNav}, kBlack);
-        const float y = height_ - kNav / 2, third = width_ / 3;
+        c->fill({0, height_ - nav(), width_, nav()}, kBlack);
+        const float y = height_ - nav() / 2, third = width_ / 3;
+        if (!d.nav_buttons) c->fill({width_ / 2 - 60, y - 2, 120, 4}, kGrey); // where to swipe up from
+        else {
         draw_icon(*c, Icon::back, {third / 2 - 12, y - 12, 24, 24}, kWhite, 4);
         c->outline({third * 1.5f - 12, y - 12, 24, 24}, 7, kWhite);
         draw_icon(*c, Icon::list, {third * 2.5f - 12, y - 12, 24, 24}, kWhite, 4);
+        }
     }
-    const float third = width_ / 3, y = height_ - kNav;
-    f.spot("Back", {0, y, third, kNav});
-    f.spot("Start", {third, y, third, kNav});
-    f.spot("All apps", {2 * third, y, third, kNav});
+    const float third = width_ / 3, y = height_ - nav();
+    if (device().nav_buttons) {
+        f.spot("Back", {0, y, third, nav()});
+        f.spot("Start", {third, y, third, nav()});
+        f.spot("All apps", {2 * third, y, third, nav()});
+    }
     f.spot("Quick settings", {0, 0, width_, kStatus});
+}
+
+// ---------------------------------------------------------------- volume
+void Shell::volume_screen(Frame& f) {
+    if (volume_for_ <= 0) return;
+    const Device& d = device();
+    const int level = volume_media_ ? d.media_volume : d.ringer;
+    const Rect box{14, kStatus + 8, width_ - 28, 62};
+    f.fill(box, rgb(0x2A2A31));
+    f.text(volume_media_ ? "Media volume" : "Ringer volume", box.x + 14, box.y + 25, {17, Weight::regular, kWhite});
+    f.text_right(std::to_string(level), box.right() - 14, box.y + 25, {17, Weight::regular, kWhite});
+    const Rect bar{box.x + 14, box.y + 40, box.w - 28, 8};
+    f.fill(bar, kLine);
+    f.fill({bar.x, bar.y, bar.w * static_cast<float>(level) / 15, bar.h}, d.accent);
 }
 
 // ---------------------------------------------------------------- Start
@@ -135,7 +154,7 @@ void Shell::list_screen(Frame& f, bool every) {
     const float x = (1 - page_.value) * width_;
     const float leave = open_app_ >= 0 && page_.target > 0.5f ? ease_in(staggered(opened_, 0, 0.4f)) : 0;
     const float dim = (1 - 0.92f * clamp01(jump_.value)) * (1 - leave);
-    const float bottom = height_ - kNav - (typing_ ? Keyboard::kHeight : 0);
+    const float bottom = height_ - nav() - (typing_ ? Keyboard::kHeight : 0);
     Frame body = f.clipped({0, kListTop - 10, width_, bottom - kListTop + 10});
     const Color accent = d.accent.with_alpha(dim), ink = kWhite.with_alpha(dim), faint = kGrey.with_alpha(dim);
     int shown = 0;
@@ -222,7 +241,7 @@ void Shell::list_screen(Frame& f, bool every) {
 void Shell::panel_screen(Frame& whole) {
     Device& d = device();
     Frame f = whole.moved(0, -(1 - clamp01(panel_.value)) * height_);
-    f.fill({0, kStatus, width_, height_ - kStatus - kNav}, kBlack);
+    f.fill({0, kStatus, width_, height_ - kStatus - nav()}, kBlack);
     struct Toggle { const char* name; const char* second; Icon icon; bool on; std::function<void()> flip; };
     const Toggle toggles[] = {
         {"Wi-Fi", "", Icon::wifi, d.wifi, [this] { Device& own = device(); own.wifi = !own.wifi; if (own.wifi) own.flight = false; }},
@@ -254,7 +273,7 @@ void Shell::panel_screen(Frame& whole) {
     const TextStyle clear{17, Weight::regular, kWhite};
     f.text_right("Clear all", width_ - 20, 251, clear);
     f.spot("Clear all", {width_ - 30 - f.width("Clear all", clear), 228, f.width("Clear all", clear) + 20, 34}, [this] { session_->clear_notices(); sync(); });
-    const Rect view{0, 270, width_, height_ - kNav - 270};
+    const Rect view{0, 270, width_, height_ - nav() - 270};
     Frame body = f.clipped(view);
     const float scale = d.text_scale;
     float y = 278 - scroll_[3].offset;
@@ -283,10 +302,10 @@ void Shell::panel_screen(Frame& whole) {
 void Shell::switcher_screen(Frame& whole) {
     const Device& d = device();
     const float in = clamp01(switcher_.value);
-    whole.fill({0, kStatus, width_, height_ - kStatus - kNav}, kBlack.with_alpha(in));
+    whole.fill({0, kStatus, width_, height_ - kStatus - nav()}, kBlack.with_alpha(in));
     Frame f = whole.moved((1 - in) * width_, 0);
     f.text("Open apps", 20, 93, {58, Weight::thin, kWhite, -1});
-    const Rect view{0, 108, width_, height_ - kNav - 108};
+    const Rect view{0, 108, width_, height_ - nav() - 108};
     Frame body = f.clipped(view);
     const auto& running = session_->running();
     scroll_[2].limit = std::max(0.0f, static_cast<float>(running.size()) * kEntry + 16 - view.h);
@@ -445,6 +464,7 @@ void Shell::draw(Surface& target, float scale) {
     const int w = static_cast<int>(std::lround(width_ * scale)), h = static_cast<int>(std::lround(height_ * scale));
     if (target.width() != w || target.height() != h) target.resize(w, h);
     Canvas c(target, scale);
+    if (!screen_on_) { c.fill({0, 0, width_, height_}, kBlack); return; }
     std::vector<Spot> spots;
     Frame f(&c, font_, device(), spots);
     const bool wallpaper = wallpaper_visible();
@@ -468,6 +488,16 @@ void Shell::draw(Surface& target, float scale) {
     }
     draw_lock(c);
     if (asking_pin_) pin_screen(f);
+    volume_screen(f);
+    if (gesture_ == Gesture::back) { // an arrow comes in with the finger
+        const float travel = std::clamp((at_.x - start_.x) * static_cast<float>(edge_), 0.0f, kSwipe);
+        const float x = edge_ > 0 ? travel - 48 : width_ - travel;
+        const Rect disc{x, start_.y - 24, 48, 48};
+        Path circle;
+        circle.circle(disc.centre(), 24);
+        c.fill(circle, travel >= kSwipe ? device().accent : rgb(0x2A2A31));
+        draw_icon(c, Icon::back, disc.inset(12), kWhite, 4);
+    }
     if (focus_ >= 0) {
         const auto all = ordered();
         if (focus_ < static_cast<int>(all.size())) {

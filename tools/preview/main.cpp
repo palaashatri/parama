@@ -345,7 +345,9 @@ int window(ui::Font& font, Shell& s, float scale, float fixed_hour) {
                 else if (k == SDLK_F2) s.set_reduce_motion(reduced = !reduced);
                 else if (k == SDLK_F3) fixed_hour = (fixed_hour < 0 ? 18 : fixed_hour) + 1 >= 24 ? 0 : (fixed_hour < 0 ? 18 : fixed_hour) + 1;
                 else if (k == SDLK_F4) s.set_scene(static_cast<Scene>(scene = (scene + 1) % kScenes));
-                else if (k == SDLK_F5) s.lock();
+                else if (k == SDLK_F5) s.power();
+                else if (k == SDLK_PAGEUP) s.volume(1);
+                else if (k == SDLK_PAGEDOWN) s.volume(-1);
                 else if (k == SDLK_F6 && !wide) s.open_panel();
                 else if (k == SDLK_F7 && !wide) s.open_switcher();
                 else if (k == SDLK_F9) s.session().crash(preview::kNotes);
@@ -400,7 +402,7 @@ int main(int argc, char** argv) {
         else {
             std::fprintf(stderr, "Usage: %s [--scale N] [--hour 0-24] [--font FILE] [--pin DIGITS] [--tour FRAMES_PER_SECOND] [--desktop-tour FRAMES_PER_SECOND] [--boards FOLDER]\n"
                                  "Mouse: tap, drag, hold. Type to search. Arrows and Enter: move and choose. Esc: back. Home: Start.\n"
-                                 "F2: reduce motion. F3: next hour. F4: next wallpaper. F5: lock. F6: quick panel. F7: open apps. F8: phone or monitor. F9: stop Notes.\n", argv[0]);
+                                 "F2: reduce motion. F3: next hour. F4: next wallpaper. F5: power. Page Up/Down: volume. F6: quick panel. F7: open apps. F8: phone or monitor. F9: stop Notes.\n", argv[0]);
             return 2;
         }
     }

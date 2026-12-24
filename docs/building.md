@@ -90,13 +90,16 @@ bash tools/scripts/preview.sh --hour 21       # at a chosen time
 | Do | With |
 |---|---|
 | Unlock | drag up |
+| Back | the Back button, swipe in from a side edge, or `Esc` |
+| Start | the Start button, swipe up from the bottom, or `Home` |
+| Open apps | hold Back, swipe up from the bottom and rest there, or `F7` |
 | App list | drag left, or just type |
 | Move or resize a tile | press and hold it |
 | Move about and choose without a mouse | arrow keys, `Enter` |
 | Quick settings and notifications | drag down from the status bar, or `F6` |
-| Open apps | hold Back, or `F7` |
-| Back, Start | `Esc`, `Home` |
-| Reduce motion, next hour, next wallpaper, lock | `F2`, `F3`, `F4`, `F5` |
+| Reduce motion, next hour, next wallpaper | `F2`, `F3`, `F4` |
+| Power button: screen off and locked, or on again | `F5` |
+| Volume buttons | `Page Up`, `Page Down` |
 | Phone or monitor, over the same running apps | `F8` |
 | Stop the Notes app, to see a stopped tile | `F9` |
 

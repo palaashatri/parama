@@ -29,6 +29,7 @@ void Shell::start() {
 
 // ---------------------------------------------------------------- the session
 void Shell::sync() {
+    if (buttons_ != session_->device.nav_buttons) { buttons_ = session_->device.nav_buttons; aim_tiles(); rebuild_list(); }
     if (const int wanted = session_->take_request(); wanted >= 0 && view() != View::lock) open(wanted);
     if (seen_ == session_->changes()) return;
     seen_ = session_->changes();
@@ -101,7 +102,12 @@ Rect Shell::home_rect(const Placement& p) const {
     return {kMargin + static_cast<float>(p.column) * pitch, kTop + static_cast<float>(p.row) * pitch,
             static_cast<float>(c.w) * pitch - kGap, static_cast<float>(c.h) * pitch - kGap};
 }
-Rect Shell::page_area() const { return {0, kStatus, width_, height_ - kStatus - kNav}; }
+float Shell::nav() const { return session_->device.nav_buttons ? kNav : kHandle; }
+bool Shell::back_swipes() const {
+    const View v = view();
+    return v == View::app || v == View::panel || v == View::switcher || v == View::list || (v == View::start && editing());
+}
+Rect Shell::page_area() const { return {0, kStatus, width_, height_ - kStatus - nav()}; }
 void Shell::aim_tiles() {
     std::erase_if(tiles_, [this](const auto& t) { return !grid_.find(t.first); });
     for (const Placement& p : grid_.tiles()) {
@@ -121,7 +127,7 @@ void Shell::aim_tiles() {
     }
     const float pitch = (width_ - 2 * kMargin + kGap) / kColumns;
     const float content = kTop + static_cast<float>(grid_.rows()) * pitch + (editing() ? 90.0f : 10.0f);
-    scroll_[0].limit = std::max(0.0f, content - (height_ - kNav));
+    scroll_[0].limit = std::max(0.0f, content - (height_ - nav()));
 }
 void Shell::rebuild_list() {
     rows_.clear();
@@ -150,7 +156,7 @@ void Shell::rebuild_list() {
         if (!unused.empty()) add({.title = "Not opened yet"});
         for (const App* a : unused) add({.app = a->id});
     }
-    const float view = height_ - kNav - (typing_ ? Keyboard::kHeight : 0);
+    const float view = height_ - nav() - (typing_ ? Keyboard::kHeight : 0);
     scroll_[1].limit = std::max(0.0f, kListTop + y + 8 - view);
     scroll_[1].offset = std::min(scroll_[1].offset, scroll_[1].limit);
 }
@@ -160,13 +166,13 @@ Rect Shell::tile_rect(int id) const {
     return t == tiles_.end() ? Rect{} : t->second->rect().moved(0, -scroll_[0].offset);
 }
 int Shell::tile_at(Vec2 at) const {
-    if (at.y >= height_ - kNav || at.y < kStatus) return -1;
+    if (at.y >= height_ - nav() || at.y < kStatus) return -1;
     if (selected_ >= 0 && tile_rect(selected_).contains(at)) return selected_;
     for (const Placement& p : grid_.tiles()) if (tile_rect(p.id).contains(at)) return p.id;
     return -1;
 }
 int Shell::list_row_at(Vec2 at) const {
-    if (at.y < kListTop - 6 || at.y >= height_ - kNav - (typing_ ? Keyboard::kHeight : 0)) return -1;
+    if (at.y < kListTop - 6 || at.y >= height_ - nav() - (typing_ ? Keyboard::kHeight : 0)) return -1;
     const int i = static_cast<int>(std::floor((at.y - kListTop + scroll_[1].offset) / kRow));
     return i >= 0 && i < static_cast<int>(rows_.size()) ? i : -1;
 }
@@ -220,10 +226,12 @@ bool Shell::calm() const {
 }
 float Shell::next_frame_in() const {
     constexpr float never = std::numeric_limits<float>::infinity();
-    if (!screen_on_) return never;
+    const float fed = session_->device.sounding ? 0.05f : never; // sound is kept coming, screen or not
+    if (!screen_on_) return fed;
     if (moving()) return 0;
-    float soonest = never;
-    if (view() == View::app) soonest = session_->program(open_app_) ? session_->program(open_app_)->next_change() : never;
+    float soonest = fed;
+    if (volume_for_ > 0) soonest = std::min(soonest, volume_for_);
+    if (view() == View::app && session_->program(open_app_)) soonest = std::min(soonest, session_->program(open_app_)->next_change());
     if (asking_pin_ && guard_ && guard_->wait(now_) > 0) soonest = std::min(soonest, 1.0f); // the countdown
     if (session_->device.reduce_motion) return soonest;
     const bool live = session_->device.wallpaper != static_cast<int>(Scene::picture);
@@ -358,8 +366,20 @@ void Shell::lock() {
     unlock_.target = 0;
     if (device().reduce_motion) unlock_.jump(0);
 }
+void Shell::power() {
+    if (screen_on_) { lock(); unlock_.jump(0); set_screen_on(false); }
+    else set_screen_on(true);
+}
+void Shell::volume(int step) {
+    Device& d = device();
+    int& level = d.sounding ? d.media_volume : d.ringer;
+    level = std::clamp(level + std::clamp(step, -1, 1), 0, 15);
+    volume_media_ = d.sounding;
+    volume_for_ = 2;
+}
 void Shell::type(std::string_view text) {
     sync();
+    if (!screen_on_) return;
     if (view() == View::lock) {
         if (!asking_pin_) return;
         for (const char c : text) {
@@ -391,7 +411,7 @@ void Shell::backspace() {
 // ---------------------------------------------------------------- keyboard highlight
 std::vector<Element> Shell::ordered() const {
     std::vector<Element> all = elements();
-    auto group = [this](const Element& e) { return e.name == "Quick settings" ? 2 : e.area.y >= height_ - kNav ? 1 : 0; };
+    auto group = [this](const Element& e) { return e.name == "Quick settings" ? 2 : e.area.y >= height_ - nav() ? 1 : 0; };
     std::ranges::stable_sort(all, [&](const Element& a, const Element& b) {
         if (group(a) != group(b)) return group(a) < group(b);
         if (std::fabs(a.area.y - b.area.y) > 4) return a.area.y < b.area.y;
@@ -407,14 +427,15 @@ void Shell::focus_move(int step) {
     const Element& e = all[static_cast<std::size_t>(focus_)];
     // Bring it into sight.
     const View v = view();
-    if ((v != View::start && v != View::list) || e.area.y >= height_ - kNav || e.name == "Quick settings") return;
-    const float top = v == View::list ? kListTop : kTop, bottom = height_ - kNav - 8;
+    if ((v != View::start && v != View::list) || e.area.y >= height_ - nav() || e.name == "Quick settings") return;
+    const float top = v == View::list ? kListTop : kTop, bottom = height_ - nav() - 8;
     Scroller& s = scroller();
     const float shift = e.area.bottom() > bottom ? e.area.bottom() - bottom : e.area.y < top ? e.area.y - top : 0;
     s.offset = std::clamp(s.offset + shift, 0.0f, s.limit);
 }
 void Shell::key(Key k) {
     sync();
+    if (!screen_on_) return;
     if (view() == View::lock) {
         if (!asking_pin_) {
             if (k == Key::enter) { unlock(); if (device().reduce_motion) unlock_.jump(unlock_.target); }
@@ -439,20 +460,22 @@ void Shell::key(Key k) {
 // ---------------------------------------------------------------- touch
 void Shell::pointer_down(Vec2 at) {
     sync();
+    if (!screen_on_) return;
     if (gesture_ != Gesture::none) return; // one finger at a time
     returning_ = false;
     focus_ = -1;
     // Touching a turning page stops it there; that touch does nothing else.
-    page_held_ = view() == View::start && at.y < height_ - kNav && std::fabs(page_.value - page_.target) > 0.02f;
-    if (view() == View::list) page_held_ = at.y < height_ - kNav && std::fabs(page_.value - page_.target) > 0.02f;
+    page_held_ = view() == View::start && at.y < height_ - nav() && std::fabs(page_.value - page_.target) > 0.02f;
+    if (view() == View::list) page_held_ = at.y < height_ - nav() && std::fabs(page_.value - page_.target) > 0.02f;
     if (page_held_) page_.velocity = 0;
     start_ = at_ = at;
     pressed_for_ = since_move_ = speed_x_ = speed_y_ = 0;
     pressed_tile_ = -1;
     gesture_ = Gesture::undecided;
     const View v = view();
+    edge_ = at.y >= kStatus && at.y < height_ - nav() && back_swipes() ? (at.x < kEdgeSwipe ? 1 : at.x > width_ - kEdgeSwipe ? -1 : 0) : 0;
     if (v == View::lock) { unlock_from_ = unlock_.value; return; }
-    if (at.y >= height_ - kNav || at.y < kStatus) return;
+    if (at.y >= height_ - nav() || at.y < kStatus) return;
     if (v == View::app) {
         if (Page* page = showing(); page && opened_ >= 1) {
             gesture_ = Gesture::forward;
@@ -487,8 +510,13 @@ void Shell::pointer_move(Vec2 at) {
     speed_y_ = mix(speed_y_, step.y / dt, 0.45f);
     since_move_ = 0;
     at_ = at;
+    const bool inward = edge_ != 0 && total.x * static_cast<float>(edge_) > kSlop && std::fabs(total.x) > std::fabs(total.y) * 1.2f;
     if (gesture_ == Gesture::forward) {
-        if (Page* page = showing()) page->pointer_move(at);
+        Page* page = showing();
+        if (inward) { // it was a swipe back after all, not the app's
+            if (page) page->pointer_cancel();
+            gesture_ = Gesture::back;
+        } else if (page) page->pointer_move(at);
         return;
     }
     if (gesture_ == Gesture::undecided && std::hypot(total.x, total.y) > kSlop) {
@@ -496,8 +524,10 @@ void Shell::pointer_move(Vec2 at) {
         const View v = view();
         const bool down = total.y > std::fabs(total.x), up = -total.y > std::fabs(total.x);
         if (v == View::lock) gesture_ = asking_pin_ ? Gesture::ignored : Gesture::unlock;
+        else if (inward) gesture_ = Gesture::back;
+        else if (start_.y >= height_ - nav() && up) gesture_ = Gesture::rise;
         else if (start_.y < kStatus && down) { gesture_ = Gesture::pull; open_panel(); panel_.jump(0); panel_.target = 1; }
-        else if (start_.y >= height_ - kNav || start_.y < kStatus || jump_.target > 0) gesture_ = Gesture::ignored;
+        else if (start_.y >= height_ - nav() || start_.y < kStatus || jump_.target > 0) gesture_ = Gesture::ignored;
         else if (v == View::panel) {
             // Up closes it once there is nothing more to scroll to.
             if (up && scroll_[3].offset >= scroll_[3].limit - 0.5f) gesture_ = Gesture::push;
@@ -544,6 +574,12 @@ void Shell::pointer_up() {
     switch (g) {
     case Gesture::undecided: if (pressed_for_ >= 0) tap(at_); break;
     case Gesture::forward: if (Page* page = showing()) page->pointer_up(); break;
+    case Gesture::back:
+        if ((at_.x - start_.x) * static_cast<float>(edge_) > kSwipe || speed_x_ * static_cast<float>(edge_) > 400) back();
+        break;
+    case Gesture::rise:
+        if (start_.y - at_.y > kSwipe || speed_y_ < -500) home();
+        break;
     case Gesture::scroll: scroller().velocity = std::clamp(-speed_y_, -5200.0f, 5200.0f); break;
     case Gesture::page: {
         const float travel = page_.value - page_from_;
@@ -593,7 +629,8 @@ void Shell::tap(Vec2 at) {
         unlock_.target = 0;
         return;
     }
-    if (at.y >= height_ - kNav) {
+    if (at.y >= height_ - nav()) {
+        if (!device().nav_buttons) return;
         const float third = width_ / 3;
         if (at.x < third) back();
         else if (at.x < 2 * third) home();
@@ -657,8 +694,8 @@ void Shell::tap(Vec2 at) {
 }
 void Shell::hold() {
     const View v = view();
-    if (v != View::lock && start_.y >= height_ - kNav) { // holding Back shows the open apps
-        if (start_.x < width_ / 3) { open_switcher(); gesture_ = Gesture::ignored; }
+    if (v != View::lock && start_.y >= height_ - nav()) { // holding Back shows the open apps
+        if (device().nav_buttons && start_.x < width_ / 3) { open_switcher(); gesture_ = Gesture::ignored; }
         return;
     }
     if (v == View::start && !editing() && pressed_tile_ >= 0) {
@@ -695,6 +732,9 @@ void Shell::advance(float seconds) {
     sync();
     session_->advance(dt);
     sync();
+    volume_for_ = std::max(0.0f, volume_for_ - dt);
+    // Up from the bottom and resting there: the open apps.
+    if (gesture_ == Gesture::rise && since_move_ > 0.3f && start_.y - at_.y > kSwipe) { open_switcher(); gesture_ = Gesture::ignored; }
     if (gesture_ != Gesture::none) {
         since_move_ += dt;
         const bool waiting = pressed_for_ >= 0 && pressed_for_ < kHold;
@@ -709,7 +749,7 @@ void Shell::advance(float seconds) {
             grid_.move(selected_, aim_column_, aim_row_);
             aim_tiles();
         }
-        const float edge = at_.y > height_ - kNav - 60 ? at_.y - (height_ - kNav - 60) : at_.y < kStatus + 50 ? at_.y - (kStatus + 50) : 0;
+        const float edge = at_.y > height_ - nav() - 60 ? at_.y - (height_ - nav() - 60) : at_.y < kStatus + 50 ? at_.y - (kStatus + 50) : 0;
         if (edge != 0) {
             scroll_[0].offset = std::clamp(scroll_[0].offset + edge * 7 * dt, 0.0f, scroll_[0].limit);
             carry_to(at_);
@@ -753,7 +793,7 @@ void Shell::advance(float seconds) {
             const App* a = app(p.id);
             const Rect r = tile_rect(p.id);
             Tile& t = *tiles_.at(p.id);
-            if (p.size == Size::small || a->faces.size() < 2 || a->state == Attention::stopped || t.flip < 1 || r.bottom() < kStatus || r.y > height_ - kNav) continue;
+            if (p.size == Size::small || a->faces.size() < 2 || a->state == Attention::stopped || t.flip < 1 || r.bottom() < kStatus || r.y > height_ - nav()) continue;
             t.next_face = (t.face + 1) % a->faces.size();
             t.flip = 0;
             t.turned = now_;
