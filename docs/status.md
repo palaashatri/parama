@@ -5,14 +5,15 @@ a milestone has passed. Update it in the same pull request as the work.
 
 Legend: `PASS` means actually exercised and evidence retained; `CODE` means
 implemented and host checks pass but hardware acceptance has not been executed;
-`PLAN` means not implemented; `FAIL` means observed regression.
+`PARTIAL` means part of the gate is met, and the row says which; `PLAN` means not
+implemented; `FAIL` means observed regression.
 
 | Gate | State | Verified evidence | Still required |
 |---|---|---|---|
-| M0 source/toolchain | PASS | 2026-12-23, Ubuntu 24.04 (cloud container, not WSL), Clang/LLD 18.1.3: `build.sh` downloads Limine v12.9.3, SHA-256 verifies, ISO built with checksum printed; `check.sh` passes; three clean builds give identical kernel SHA-256 `bc726405…61a6e7` (x86-64) and `0946ad1d…29b70e` (ARM64). First passed 2026-10-24 with kernel `5d38aa69…456ee` | Re-run on a WSL2 host to confirm the Windows path (no change expected) |
-| M1 boot diagnostic — QEMU/OVMF | PASS | 2026-12-23, QEMU 8.2.2 + OVMF `OVMF_CODE_4M.fd`, kernel `bc726405…61a6e7`: `run_qemu_qa.sh --runs 10 --resolution 800x600 --resolution 640x480` → 30/30 cold boots; each has ordered COM1 markers, no fatal, granted mode equal to requested, PNG captured, and screen pixel-identical to a host render of `boot_display.c`; PNGs at 1280x800 and 640x480 manually reviewed (text reads correctly). CI runs the same gate and uploads `build/qa/qemu/` | — (320x200: OVMF offers no mode below 640x480; covered only by host unit test) |
+| M0 source/toolchain | PASS | 2026-12-23, Ubuntu 24.04 (cloud container, not WSL), Clang/LLD 18.1.3: `build.sh` downloads Limine v12.9.3, SHA-256 verifies, ISO built with checksum printed; `check.sh` passes; three clean builds give identical kernel SHA-256 `4f0a7283…2222ae` (x86-64) and `7ed30960…7625d0` (ARM64). First passed 2026-10-24 with kernel `5d38aa69…456ee` | Re-run on a WSL2 host to confirm the Windows path (no change expected) |
+| M1 boot diagnostic — QEMU/OVMF | PASS | 2026-12-23, QEMU 8.2.2 + OVMF `OVMF_CODE_4M.fd`, kernel `4f0a7283…2222ae`: `run_qemu_qa.sh --runs 10 --resolution 800x600 --resolution 640x480` → 40/40 cold boots, ten of them of the fault-test kernel; each has ordered COM1 markers, no other fatal, granted mode equal to requested, PNG captured, and screen pixel-identical to a host render of `boot_display.c`; PNGs at 1280x800 and 640x480 manually reviewed (text reads correctly). CI runs the same gate and uploads `build/qa/qemu/` | — (320x200: OVMF offers no mode below 640x480; covered only by host unit test) |
 | M1 boot diagnostic — VirtualBox 7.2 (primary) | CODE | Same kernel; `run_qa.ps1` updated for the renamed serial tags but not executed | `run_qa.ps1 -TargetMilestone BOOT` on Windows; repetition option in `run_qa.ps1`; 320x200 if the VirtualBox GOP offers it |
-| M2 memory and exceptions | PLAN | Early monotonic frame source exists, but no fully managed PMM/IDT | fault tests, allocator reclaim, VMM and paging |
+| M2 memory and exceptions | PARTIAL | 2026-12-23, both CPUs. Frame manager with reclaim: host tests under AddressSanitizer and UndefinedBehaviorSanitizer (200,000 random allocations and frees, 20,000 random memory maps, 4 and 16 KB pages, overlapping and wrapping maps refused) and a self-test at every boot. Fault reports: PARAMA's own handlers name the fault, its address and every general register; a fault-test kernel plants two register values and reads an unmapped address, and the gate checks all of it, 10/10 boots per CPU. A broken kernel stack was still reported (checked once by hand on each) | kernel page tables of PARAMA's own, W^X mappings, unmap with TLB invalidation, guard pages, interrupt controller and timer stubs, turning on and logging the CPU protection features |
 | M3 kernel threading and Ring 3 | PLAN | none | context switch, privilege boundary, isolated tasks |
 | M4 capabilities and IPC | PLAN | interface proposals only | security test matrix, transfer/revoke semantics |
 | M5 ELF user loader and runtime | PLAN | none | independent ELF launched in ring 3 |
@@ -27,30 +28,31 @@ implemented and host checks pass but hardware acceptance has not been executed;
 | M14 first phone | PLAN | none | boot, screen and touch on an iPhone 7 |
 | M15 Android apps and browser | PLAN | none | one open-source Android app, one Chromium-based browser |
 | M16 phone calls | PLAN | none | a call placed and received on a real network |
-| ARM-00 ARM64 boot — QEMU `virt` | PASS | 2026-12-23, QEMU 8.2.2 + `QEMU_EFI.fd`, kernel `0946ad1d…29b70e`: `run_qemu_qa.sh --arch arm64 --runs 10 --resolution 800x600 --resolution 640x480` → 50/50 cold boots: default, both resolutions, entry at EL2, and a fault-test kernel whose bad read is caught and described. Same serial and pixel checks as x86-64. With no device tree it still boots to the correct screen, without a log (checked once by hand) | No real ARM64 hardware has been tried |
-| ARM64 from M2 on | PLAN | none | every gate from M2 on both CPUs ([hardware.md](hardware.md)) |
+| ARM-00 ARM64 boot — QEMU `virt` | PASS | 2026-12-23, QEMU 8.2.2 + `QEMU_EFI.fd`, kernel `7ed30960…7625d0`: `run_qemu_qa.sh --arch arm64 --runs 10 --resolution 800x600 --resolution 640x480` → 50/50 cold boots: default, both resolutions, entry at EL2, and a fault-test kernel whose bad read is caught and described with every general register. Same serial and pixel checks as x86-64. With no device tree it still boots to the correct screen, without a log (checked once by hand) | No real ARM64 hardware has been tried |
+| ARM64 from M2 on | PARTIAL | the M2 row covers both CPUs | every gate from M2 on both CPUs ([hardware.md](hardware.md)) |
 
 **Strict ban on status inflation.** A BIOS/UEFI splash is not a desktop;
 painting directly from kernel is not a user-space graphics driver; running Doom
 linked into the kernel is not a successful Doom user-process milestone. Logs alone
 never prove graphics, user input, security isolation, or crash recovery.
 
-## What M1 currently does
+## What the kernel does today
 
-`kernel/main.c` contains the actual Limine higher-half kernel entry, required
-boot-data checks, serial messages (COM1 at 115200 8N1 on x86-64, the PL011 port
-named by the device tree on ARM64), LIMINE usable memory-map
-inspection, a monotonic 4 KiB frame allocation smoke test using HHDM, a direct
-framebuffer diagnostic splash, and a deliberate halt. Everything specific to one
-CPU is behind `kernel/include/parama/arch.h`. On ARM64 a CPU fault is caught, and
-it is described only once the serial console is up, which needs a PL011 directly
-under the device tree root; otherwise the kernel just halts. On x86-64 fault
-handling arrives with the IDT in M2. A
-read-only bootloader-provided memory map is not a persistent allocator state;
-only `LIMINE_MEMMAP_USABLE` regions may be allocated. No interrupts are enabled
-in M1, no Ring 3 process exists, and no bootloader-reclaimable memory is freed.
+`kernel/main.c` is the Limine higher-half entry point. It first installs PARAMA's
+own fault handlers, then checks the boot data, starts the serial console (COM1 at
+115200 8N1 on x86-64, the PL011 port named by the device tree on ARM64) and reads
+LIMINE's usable memory map. A boot allocator hands out the first frames, then the
+frame manager takes over and proves it can allocate and free. The kernel draws a
+diagnostic screen and halts. Everything specific to one CPU is behind
+`kernel/include/parama/arch.h`. A CPU fault is reported once the serial console is
+up, which on ARM64 needs a PL011 directly under the device tree root; otherwise the
+kernel just halts. Only `LIMINE_MEMMAP_USABLE` memory is ever allocated, and a map
+whose usable memory overlaps another entry is refused. No interrupts are enabled,
+no Ring 3 process exists, the page tables are still the bootloader's, and no
+bootloader-reclaimable memory is freed.
 
-Accepted M1 serial messages: `[memory] Boot frame smoke test passed`, followed by
+Accepted boot serial messages: `[memory] Boot frame smoke test passed` and
+`[memory] Frame manager self-test passed`, followed by
 `[kernel] Boot diagnostic framebuffer drawn` and `[kernel] BOOT_OK`, and no `[kernel][FATAL]`. A valid VM test also preserves a
 PNG. `run_qa.ps1 -TargetMilestone BOOT` checks only these narrow properties.
 The kernel also prints `[kernel] Framebuffer: WxHxBPP pitch P` before drawing,
@@ -73,8 +75,8 @@ the title clipped at the right edge. Both are fixed, with unit tests.
 ## Next
 
 1. Run the VirtualBox boot check on Windows ([building.md](building.md)).
-2. M2 on both CPUs: extend `arch.h` for paging and traps first, then frame
-   allocation and reclaim, page tables, and fault reporting on x86-64.
+2. Finish M2 on both CPUs: extend `arch.h` for paging, then build PARAMA's own page
+   tables with W^X and guard pages, then turn on the CPU protection features.
 
 The Start screen already runs on a PC ([interface.md](interface.md)). The compositor and apps on PARAMA itself wait until isolated programs and messages
 (M3 to M5) are real.

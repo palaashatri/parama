@@ -6,6 +6,7 @@
 #include "parama/serial.h"
 #include "parama/display.h"
 #include "parama/boot_alloc.h"
+#include "parama/frames.h"
 
 __attribute__((used, section(".limine_requests_start")))
 static volatile uint64_t limine_start[] = LIMINE_REQUESTS_START_MARKER;
@@ -35,17 +36,28 @@ __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t limine_end[] = LIMINE_REQUESTS_END_MARKER;
 
 static boot_allocator_t boot_alloc_state;
+static frames_t frames;
 static __attribute__((noreturn)) void fatal(const char *message) {
     serial_write("[kernel][FATAL] "); serial_line(message);
     arch_halt();
 }
+/* A short proof on the real memory map; the host tests do the thorough work. */
+static void check_frames(void) {
+    uint64_t first = 0, second = 0, free_before = frames.free_count;
+    if (!frames_alloc(&frames, &first) || !frames_alloc(&frames, &second) || first == second)
+        fatal("Frame allocation failed");
+    if (!frames_free(&frames, first) || frames_free(&frames, first) || !frames_free(&frames, second))
+        fatal("Frame reclaim failed");
+    if (frames.free_count != free_before) fatal("Frame count is wrong after reclaim");
+}
 void kmain(void);
 void kmain(void) {
+    arch_traps_init();
     /* Some CPUs need memory and the device tree to reach their serial port, so
      * gather what there is first; anything missing is reported just below. */
     bool have_frames = LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision)
         && memmap_request.response && hhdm_request.response
-        && boot_allocator_init(&boot_alloc_state, memmap_request.response);
+        && boot_allocator_init(&boot_alloc_state, memmap_request.response, arch_page_size());
     const arch_boot_info_t boot = {
         .hhdm_offset = hhdm_request.response ? hhdm_request.response->offset : 0,
         .device_tree = dtb_request.response ? dtb_request.response->dtb_ptr : NULL,
@@ -74,11 +86,18 @@ void kmain(void) {
         fatal("HHDM address overflow");
     volatile uint64_t *frame = (volatile uint64_t *)(uintptr_t)(frame_phys + hhdm_request.response->offset);
     /* Allocated USABLE pages are mapped through the bootloader HHDM. */
-    for (size_t i = 0; i < 4096u / sizeof(uint64_t); ++i) frame[i] = 0;
+    for (size_t i = 0; i < boot_alloc_state.page_size / sizeof(uint64_t); ++i) frame[i] = 0;
     frame[0] = UINT64_C(0x504152414d413031); /* PARAMA01 */
     if (frame[0] != UINT64_C(0x504152414d413031)) fatal("Boot frame write/read failed");
     frame[0] = 0;
     serial_line("[memory] Boot frame smoke test passed");
+    if (!frames_init(&frames, &boot_alloc_state, hhdm_request.response->offset))
+        fatal("Frame manager initialization failed");
+    serial_write("[memory] Free frames: "); serial_dec64(frames.free_count);
+    serial_write(" of "); serial_dec64(frames.total_count);
+    serial_write(", page size "); serial_dec64(frames.page_size); serial_write("\n");
+    check_frames();
+    serial_line("[memory] Frame manager self-test passed");
     if (framebuffer_request.response && framebuffer_request.response->framebuffer_count > 0) {
         struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
         if (fb) {
@@ -98,9 +117,8 @@ void kmain(void) {
     serial_line("[kernel] BOOT_OK");
 #ifdef PARAMA_FAULT_TEST
     /* Test builds only: prove that a bad access is caught and described. */
-    if (!arch_faults_reported()) fatal("Fault test needs fault reporting");
-    serial_line("[kernel] Fault test: reading 0x0000dead00000000");
-    (void)*(volatile uint64_t *)(uintptr_t)UINT64_C(0x0000dead00000000);
+    serial_line("[kernel] Fault test: reading an address that is not mapped");
+    arch_fault_test();
     fatal("Fault test read did not fault");
 #endif
     /* This is the M1 diagnostic halt. init, the compositor and apps are NOT running. */

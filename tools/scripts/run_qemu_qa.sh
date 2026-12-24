@@ -8,7 +8,7 @@
 #   --resolution WxH  also boot an ISO variant requesting this Limine mode;
 #                     repeatable. Fails if the kernel reports a different mode.
 # Always boots ISO (default: that CPU's ISO under build/) at the firmware's default
-# mode. Resolution variants use the kernel taken out of that ISO, and the arm64 fault
+# mode. Resolution variants use the kernel taken out of that ISO, and the fault
 # image must come from the same build as it. Each boot is a fresh QEMU process (cold power-on) and must show
 # ordered serial markers, no fatal, and a screendump identical to a host render of
 # the same kernel display code.
@@ -77,24 +77,24 @@ for res in "${RESOLUTIONS[@]}"; do
         cat "$QA/make_iso-$res.err" >&2; echo "[QEMU][ERROR] Could not build $res ISO variant" >&2; exit 2; }
     CONFIGS+=("$res|$variant|$res|$DEFAULT_CHECK")
 done
-if [[ "$ARCH" == arm64 ]]; then
-    FAULT_SOURCE="$ROOT/build/arm64-fault/parama.iso"
-    [[ -f "$FAULT_SOURCE" ]] || { echo "[QEMU][ERROR] Missing $FAULT_SOURCE; run build.sh arm64" >&2; exit 2; }
-    FAULT_ISO="$QA/tested-fault.iso"
-    cp -- "$FAULT_SOURCE" "$FAULT_ISO"
-    fault_sha="$(sha256sum "$FAULT_ISO" | cut -d' ' -f1)"
-    PAIR="$ROOT/build/arm64-fault/pair.sha256"
-    if ! grep -qs "^$kernel_sha " "$PAIR" || ! grep -qs "^$fault_sha " "$PAIR"; then
-        echo "[QEMU][ERROR] $FAULT_SOURCE is not from the same build as $SOURCE_ISO; run build.sh arm64" >&2; exit 2
-    fi
-    CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2" "fault|$FAULT_ISO||--expect-fault")
+FAULT_DIR="$ROOT/build/$ARCH-fault"
+FAULT_SOURCE="$FAULT_DIR/parama.iso"
+[[ -f "$FAULT_SOURCE" ]] || { echo "[QEMU][ERROR] Missing $FAULT_SOURCE; run build.sh $ARCH" >&2; exit 2; }
+FAULT_ISO="$QA/tested-fault.iso"
+cp -- "$FAULT_SOURCE" "$FAULT_ISO"
+fault_sha="$(sha256sum "$FAULT_ISO" | cut -d' ' -f1)"
+PAIR="$FAULT_DIR/pair.sha256"
+if ! grep -qs "^$kernel_sha " "$PAIR" || ! grep -qs "^$fault_sha " "$PAIR"; then
+    echo "[QEMU][ERROR] $FAULT_SOURCE is not from the same build as $SOURCE_ISO; run build.sh $ARCH" >&2; exit 2
 fi
+[[ "$ARCH" != arm64 ]] || CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2")
+CONFIGS+=("fault|$FAULT_ISO||--expect-fault")
 
 {
     echo "PARAMA QEMU boot QA, $ARCH ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
     echo "kernel sha256: $kernel_sha (taken from the ISO)"
     echo "iso sha256:    $(sha256sum "$ISO" | cut -d' ' -f1)"
-    [[ "$ARCH" != arm64 ]] || echo "fault iso:     $fault_sha (same build)"
+    echo "fault iso:     $fault_sha (same build)"
     echo "firmware:      $firmware"
     echo "emulator:      $("$EMULATOR" --version | head -1)"
     echo "runs per configuration: $RUNS"

@@ -3,7 +3,10 @@
 #include "parama/serial.h"
 #include <stddef.h>
 #include <stdint.h>
-void arm64_fault(uint64_t esr, uint64_t far, uint64_t elr, uint64_t slot);
+/* As entry.S lays it out on the fault stack. */
+typedef struct { uint64_t x[31], sp, esr, far, elr, spsr; } arm64_frame_t;
+_Static_assert(sizeof(arm64_frame_t) == 288, "entry.S saves 288 bytes");
+void arm64_fault(uint64_t slot, const arm64_frame_t *frame);
 bool arm64_can_read32(uint64_t address); /* entry.S */
 
 static inline uint64_t read_tcr_el1(void) { uint64_t v; __asm__ volatile ("mrs %0, tcr_el1" : "=r"(v)); return v; }
@@ -76,16 +79,37 @@ void arch_halt(void) {
     __asm__ volatile ("msr daifset, #15");
     for (;;) __asm__ volatile ("wfi");
 }
-bool arch_faults_reported(void) { return true; }
-__attribute__((noreturn)) void arm64_fault(uint64_t esr, uint64_t far, uint64_t elr, uint64_t slot) {
+void arch_traps_init(void) { /* _start installed the vectors before any C ran */ }
+uint64_t arch_page_size(void) {
+    /* TG1 is the granule of the kernel's half of the address space. */
+    switch ((read_tcr_el1() >> 30) & 3u) {
+        case 1: return 16384;
+        case 3: return 65536;
+        default: return 4096;
+    }
+}
+void arch_fault_test(void) {
+    __asm__ volatile ("mov x20, #0x1111111111111111\n\t"
+                      "mov x21, #0x2222222222222222\n\t"
+                      "mov x0, #0x00005ead00000000\n\t"
+                      "ldr x0, [x0]" ::: "x0", "x20", "x21", "memory");
+}
+__attribute__((noreturn)) void arm64_fault(uint64_t slot, const arm64_frame_t *frame) {
     static bool reporting;
     if (reporting) arch_halt(); /* the report itself faulted */
     reporting = true;
     static const char *const kinds[4] = { "synchronous", "IRQ", "FIQ", "SError" };
     serial_write("[kernel][FATAL] CPU fault: "); serial_write(kinds[slot & 3u]);
     serial_write(", vector "); serial_dec64(slot);
-    serial_write("\n[kernel] ESR "); serial_hex64(esr);
-    serial_write(" FAR "); serial_hex64(far);
-    serial_write(" ELR "); serial_hex64(elr); serial_write("\n");
+    serial_write("\n[kernel] ESR "); serial_hex64(frame->esr);
+    serial_write(" FAR "); serial_hex64(frame->far);
+    serial_write(" ELR "); serial_hex64(frame->elr);
+    serial_write("\n[kernel]"); serial_register("SP", frame->sp); serial_register("SPSR", frame->spsr);
+    for (unsigned i = 0; i < 31; ++i) {
+        const char name[4] = { 'X', (char)('0' + i / 10), (char)('0' + i % 10), '\0' };
+        if (i % 4 == 0) serial_write("\n[kernel]");
+        serial_register(name, frame->x[i]);
+    }
+    serial_line("\n[kernel] Fault report complete");
     arch_halt();
 }

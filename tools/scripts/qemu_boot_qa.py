@@ -8,7 +8,8 @@ Called by run_qemu_qa.sh once per run. Exit 0 only if every check passes:
   * a screendump was captured (PPM for checking, PNG kept as evidence)
   * the screendump equals the host reference render pixel-for-pixel
   * --expect-cpu: the kernel names that CPU and privilege level
-  * --expect-fault: after booting, the kernel catches and describes a bad read
+  * --expect-fault: after booting, the kernel catches a bad read and describes it,
+    including the two register values the test planted
 This is QEMU evidence only; it does not replace the VirtualBox gate.
 """
 import argparse
@@ -24,13 +25,24 @@ import time
 MARKERS = [
     b'[kernel] PARAMA OS starting',
     b'[memory] Boot frame smoke test passed',
+    b'[memory] Frame manager self-test passed',
     b'[kernel] Boot diagnostic framebuffer drawn',
     b'[kernel] BOOT_OK',
 ]
-# Printed by PARAMA_FAULT_TEST kernels on arm64: vector 4 is a synchronous
-# exception from the kernel itself, class 0x25 a data abort at the same level.
-FAULT_RE = re.compile(rb'\[kernel\]\[FATAL\] CPU fault: synchronous, vector 4\r?\n'
-                      rb'\[kernel\] ESR 0x([0-9a-f]{16}) FAR 0x0000dead00000000 ELR 0xffffffff8[0-9a-f]{7}\r?\n')
+# What PARAMA_FAULT_TEST kernels must print: the fault, its address, and the
+# registers the test filled in. The captured group is the error code or syndrome.
+FAULTS = {
+    # Vector 4 is a synchronous exception from the kernel itself.
+    'arm64': (re.compile(rb'\[kernel\]\[FATAL\] CPU fault: synchronous, vector 4\r?\n'
+                         rb'\[kernel\] ESR 0x([0-9a-f]{16}) FAR 0x00005ead00000000 ELR 0xffffffff8[0-9a-f]{7}\r?\n'),
+              [b'X00 0x00005ead00000000', b'X20 0x1111111111111111', b'X21 0x2222222222222222',
+               b'[kernel] SP 0xffff']),
+    # CS 8 shows that PARAMA's own descriptor table is in use.
+    'x86_64': (re.compile(rb'\[kernel\]\[FATAL\] CPU fault: page fault, vector 14\r?\n'
+                          rb'\[kernel\] ERR 0x([0-9a-f]{16}) CR2 0x00005ead00000000 RIP 0xffffffff8[0-9a-f]{7}\r?\n'),
+               [b'RAX 0x00005ead00000000', b'R12 0x1111111111111111', b'R13 0x2222222222222222',
+                b'[kernel] CS 0x0000000000000008', b' RSP 0xffff']),
+}
 FB_RE = re.compile(rb'\[kernel\] Framebuffer: (\d+)x(\d+)x(\d+) pitch (\d+)')
 
 
@@ -149,7 +161,7 @@ def main():
                 if os.path.exists(a.log):
                     log = open(a.log, 'rb').read()
                     if a.expect_fault:
-                        if FAULT_RE.search(log):
+                        if b'Fault report complete' in log:
                             break
                     elif MARKERS[-1] in log or b'[kernel][FATAL]' in log:
                         break
@@ -174,12 +186,19 @@ def main():
         if os.path.exists(png_tmp):
             shutil.move(png_tmp, a.png)
 
-        fault = FAULT_RE.search(log) if a.expect_fault else None
         if a.expect_fault:
-            if not fault or log.count(b'[FATAL]') != 1:
+            pattern, registers = FAULTS[a.arch]
+            fault = pattern.search(log)
+            if not fault or log.count(b'[FATAL]') != 1 or b'Fault report complete' not in log:
                 return fail('the deliberate bad read was not reported exactly once as expected')
-            if int(fault.group(1), 16) >> 26 != 0x25:
-                return fail(f'unexpected fault class in ESR 0x{fault.group(1).decode()}')
+            code = int(fault.group(1), 16)
+            # ARM64: class 0x25 is a data abort from the same level. x86-64: a
+            # kernel read of a page that is not present has no error bits set.
+            if (code >> 26 != 0x25) if a.arch == 'arm64' else (code != 0):
+                return fail(f'unexpected fault code 0x{fault.group(1).decode()}')
+            missing = [r.decode() for r in registers if r not in log[fault.end():]]
+            if missing:
+                return fail(f'fault report lacks {", ".join(missing)}')
         elif b'[kernel][FATAL]' in log:
             return fail('kernel reported [kernel][FATAL]')
         pos = 0

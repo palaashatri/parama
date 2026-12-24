@@ -7,7 +7,7 @@ endif()
 # Everything that differs between CPUs is in this block and kernel/arch/<cpu>/.
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   set(ARCH_DIR kernel/arch/x86_64)
-  set(ARCH_SOURCES ${ARCH_DIR}/arch.c)
+  set(ARCH_SOURCES ${ARCH_DIR}/arch.c ${ARCH_DIR}/traps.c ${ARCH_DIR}/vectors.S)
   set(ARCH_OPTIONS -mcmodel=kernel -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mno-80387)
 elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
   set(ARCH_DIR kernel/arch/arm64)
@@ -23,6 +23,7 @@ set(KERNEL_SOURCES
   ${ARCH_SOURCES}
   kernel/core/console/serial.c
   kernel/core/memory/boot_alloc.c
+  kernel/core/memory/frames.c
   kernel/core/display/boot_display.c
 )
 add_executable(kernel.elf ${KERNEL_SOURCES})

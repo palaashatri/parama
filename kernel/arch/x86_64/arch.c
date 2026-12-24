@@ -30,7 +30,14 @@ void arch_console_putc(char ch) {
     }
 }
 const char *arch_description(void) { return "x86-64"; }
+uint64_t arch_page_size(void) { return 4096; }
 void arch_halt(void) {
     for (;;) __asm__ volatile ("cli; hlt");
 }
-bool arch_faults_reported(void) { return false; /* needs the IDT: M2 */ }
+void arch_fault_test(void) {
+    /* A canonical address that nothing maps: a page fault, not a protection fault. */
+    __asm__ volatile ("movabsq $0x1111111111111111, %%r12\n\t"
+                      "movabsq $0x2222222222222222, %%r13\n\t"
+                      "movabsq $0x00005ead00000000, %%rax\n\t"
+                      "movq (%%rax), %%rax" ::: "rax", "r12", "r13", "memory");
+}
