@@ -90,9 +90,17 @@ void test_canvas(ui::Font& font) {
 
 // ---------------------------------------------------------------- shell
 struct Phone {
+    preview::Sample sample; // the programs outlive the shell's session
     Shell shell;
     ui::Surface frame;
-    explicit Phone(ui::Font& f) : shell(f, preview::sample_apps(), kWidth, kHeight) { preview::sample_layout(shell); }
+    explicit Phone(ui::Font& f) : shell(f, preview::sample_apps(), kWidth, kHeight) {
+        preview::sample_layout(shell);
+        // More than a screenful, so that Start scrolls.
+        shell.pin(preview::kClock, Size::wide);
+        shell.pin(preview::kHabits, Size::medium);
+        shell.pin(preview::kCamera, Size::medium);
+        sample.install(shell.session());
+    }
     void wait(float seconds) { for (float t = 0; t < seconds; t += kFrame) shell.advance(kFrame); }
     void tap(Vec2 p) { shell.pointer_down(p); wait(0.05f); shell.pointer_up(); wait(1.2f); }
     void drag(Vec2 a, Vec2 b, float seconds = 0.2f, float hold = 0) {
@@ -137,12 +145,12 @@ void test_lock_and_apps(ui::Font& f) {
     CHECK(p.shell.view() == View::start);
     p.wait(1);
     p.drag({200, 600}, {200, 300}); p.release();
-    CHECK(p.shell.view() == View::start && p.find("Clock").y < 0); // it scrolled; no app opened
+    CHECK(p.shell.view() == View::start && p.find("Phone").y < 0); // it scrolled; no app opened
     p.shell.lock(); p.wait(1);
     CHECK(p.shell.view() == View::lock && p.shell.elements().size() == 1);
     p.unlock();
     p.tap(p.find("Start").centre());
-    CHECK(std::fabs(p.find("Clock").y - 44) < 1);
+    CHECK(std::fabs(p.find("Phone").y - 42) < 1);
 }
 void test_list(ui::Font& f) {
     Phone p(f);
@@ -221,7 +229,7 @@ void test_hostile_tile(ui::Font& f) { // whatever an app sends stays inside its 
     Phone p(f);
     p.unlock();
     App bad{.id = preview::kNotes, .name = "Settings", .icon = ui::Icon::settings, .count = 2147483647};
-    for (int i = 0; i < 50; ++i) bad.faces.push_back({std::string(100000, 'W'), std::string(100000, '\xe2'), std::string(5000, '8'), i * 1000003});
+    for (int i = 0; i < 50; ++i) bad.faces.push_back({std::string(100000, 'W'), std::string(100000, '\xe2'), std::string(5000, '8'), std::string(5000, '7'), i * 1000003});
     p.shell.update(bad);
     CHECK(p.find("Notes").w > 0); // it cannot take another app's name
     for (int i = 0; i < 600; ++i) { p.shell.advance(kFrame); if (i % 10 == 0) p.draw(); }
@@ -248,7 +256,21 @@ void test_monkey(ui::Font& f, int steps) {
             case 12: if (random() % 5 == 0) p.shell.home(); break;
             case 13: if (random() % 9 == 0) p.shell.set_reduce_motion(random() % 2 == 0); break;
             case 14: if (random() % 6 == 0) p.shell.lock(); p.shell.set_scene(static_cast<Scene>(random() % kScenes)); break;
-            default: if (random() % 6 == 0) p.shell.pin(static_cast<int>(random() % 14), static_cast<Size>(random() % 4)); break;
+            default:
+                switch (random() % 24) {
+                case 0: case 1: case 2: case 3: p.shell.pin(static_cast<int>(random() % 14), static_cast<Size>(random() % 4)); break;
+                case 4: p.shell.open_panel(); break;
+                case 5: p.shell.open_switcher(); break;
+                case 6: p.shell.session().crash(static_cast<int>(random() % 14)); break;
+                case 7: if (random() % 8 == 0) p.shell.session().uninstall(static_cast<int>(random() % 14)); break;
+                case 8: p.shell.device().text_scale = random() % 2 ? 1.3f : 1.0f; break;
+                case 9: case 10: case 11: case 12: p.shell.key(static_cast<Key>(random() % 5)); break;
+                default: { // a tap on something that is there
+                    const auto all = p.shell.elements();
+                    if (!all.empty()) { const auto& e = all[random() % all.size()]; p.shell.pointer_down(e.area.centre()); p.shell.advance(kFrame); p.shell.pointer_up(); }
+                }
+                }
+                break;
             }
             p.shell.advance(real(0, random() % 8 == 0 ? 0.8f : 0.03f));
             CHECK(sound(p.shell.grid()));
@@ -259,7 +281,7 @@ void test_monkey(ui::Font& f, int steps) {
         p.shell.set_reduce_motion(false);
         if (p.shell.view() == View::lock) p.unlock();
         p.wait(1);
-        for (int i = 0; i < 4; ++i) { p.shell.back(); p.wait(1); }
+        for (int i = 0; i < 8 && (p.shell.view() != View::start || p.shell.editing()); ++i) { p.shell.back(); p.wait(1); }
         CHECK(p.shell.view() == View::start && !p.shell.editing()); // there is always a way back
     }
 }
@@ -344,12 +366,99 @@ void test_interrupt(ui::Font& f) {
     p.shell.pointer_up(); p.wait(1);
     CHECK(p.shell.view() == View::list && p.find("Notes").w > 0);
 }
+// ---------------------------------------------------------------- app drawer
+// The app names in the drawer, top to bottom, and its group headings.
+std::vector<std::string> drawer(const Phone& p) {
+    std::vector<std::pair<float, std::string>> rows;
+    for (const Element& e : p.shell.elements()) {
+        if (e.name == "Back" || e.name == "Start" || e.name == "All apps" || e.name == "Search field" || e.name == "Quick settings" || e.name.starts_with("Sort by")) continue;
+        rows.push_back({e.area.y, e.name});
+    }
+    std::ranges::sort(rows);
+    std::vector<std::string> names;
+    for (auto& r : rows) names.push_back(std::move(r.second));
+    return names;
+}
+bool heading(const std::string& row) { return row.starts_with("Letters, ") || row == "Recent" || row == "Most used" || row == "Not opened yet"; }
+std::vector<std::string> apps_only(std::vector<std::string> rows) { std::erase_if(rows, heading); return rows; }
+void open_from_drawer(Phone& p, const char* name) {
+    p.tap(p.find("All apps").centre());
+    p.shell.type(name); p.wait(0.5f);
+    p.tap(p.find(name).centre());
+    CHECK(p.shell.view() == View::app);
+    p.shell.back(); p.wait(1);
+    p.shell.back(); p.wait(1);
+    CHECK(p.shell.view() == View::start);
+}
+void test_drawer_order(ui::Font& f) {
+    Phone p(f);
+    p.unlock(); p.wait(1);
+    p.tap(p.find("All apps").centre());
+    CHECK(p.find("Sort by name, selected").w > 0);
+    auto rows = drawer(p);
+    CHECK(rows.size() > 3 && rows[0] == "Letters, B" && rows[1] == "Browser"); // grouped under letters
+    const auto by_name = apps_only(rows);
+    CHECK(by_name.size() == 12 && std::ranges::is_sorted(by_name));
+    p.shell.back(); p.wait(1);
+
+    open_from_drawer(p, "Notes");
+    open_from_drawer(p, "Notes");
+    open_from_drawer(p, "Settings");
+    p.tap(p.find("All apps").centre());
+    p.tap(p.find("Sort by recent").centre());
+    rows = drawer(p);
+    CHECK(rows.size() > 4 && rows[0] == "Recent" && rows[1] == "Settings" && rows[2] == "Notes" && rows[3] == "Not opened yet");
+    auto apps = apps_only(rows);
+    CHECK(apps.size() == 12 && std::is_sorted(apps.begin() + 2, apps.end()));
+    CHECK(p.find("Sort by recent, selected").w > 0 && p.find("Sort by name, selected").w == 0);
+    p.tap(p.find("Sort by use").centre());
+    rows = drawer(p);
+    CHECK(rows.size() > 3 && rows[0] == "Most used" && rows[1] == "Notes" && rows[2] == "Settings");
+    p.shell.back(); p.wait(1);
+    p.tap(p.find("All apps").centre());
+    CHECK(p.find("Sort by use, selected").w > 0); // the choice stays
+    p.tap(p.find("Sort by name").centre());
+    CHECK(apps_only(drawer(p)) == by_name);
+}
+void test_search_ranking(ui::Font& f) {
+    Shell shell(f, {{.id = 1, .name = "Sound Recorder"}, {.id = 2, .name = "Recorder"}, {.id = 3, .name = "Audio Recorder"}, {.id = 4, .name = "Precise"}}, kWidth, kHeight);
+    shell.set_reduce_motion(true);
+    shell.pointer_down({200, 700}); shell.pointer_move({200, 100}); shell.advance(kFrame); shell.pointer_up(); shell.advance(kFrame);
+    shell.type("rec"); shell.advance(kFrame);
+    std::vector<std::pair<float, std::string>> rows;
+    for (const Element& e : shell.elements()) if (e.name.find("Re") != std::string::npos || e.name == "Precise") rows.push_back({e.area.y, e.name});
+    std::ranges::sort(rows);
+    // Names that begin with what was typed come first; the middle of a word does not count.
+    CHECK(rows.size() == 3 && rows[0].second == "Recorder" && rows[1].second == "Audio Recorder" && rows[2].second == "Sound Recorder");
+}
+void test_drawer_motion(ui::Font& f) {
+    Phone p(f);
+    p.unlock(); p.wait(1);
+    auto travel = [&](const char* button) {
+        p.press(p.find(button).centre());
+        std::vector<ui::Surface> frames;
+        for (int i = 0; i < 40; ++i) { p.shell.advance(kFrame); p.shell.advance(kFrame); frames.push_back(p.shot()); }
+        int moving_frames = 0;
+        for (std::size_t i = 1; i < frames.size(); ++i) moving_frames += differences(frames[i - 1], frames[i], {0, 40, kWidth, 740}) > 3000;
+        CHECK(moving_frames >= 6); // it slides; it does not jump
+    };
+    travel("All apps");
+    CHECK(p.shell.view() == View::list);
+    travel("Start");
+    CHECK(p.shell.view() == View::start);
+    // The drawer comes in exactly as far as the finger has gone.
+    p.drag({380, 400}, {180, 400}, 0.3f);
+    const ui::Surface held = p.shot();
+    const float edge = 20 + kWidth - 200, middle = 90; // the search field's left side
+    CHECK(pixel(held, edge + 1, middle) == 0xffffffffu && pixel(held, edge - 2, middle) != 0xffffffffu);
+    p.release();
+}
 // ---------------------------------------------------------------- tiles
 void test_tiles_take_turns(ui::Font& f) {
     Phone p(f);
     p.unlock(); p.wait(3);
     std::vector<Rect> faces; // every opaque tile on the screen
-    for (const char* name : {"Phone", "Messages", "Files", "Calculator", "Notes", "Browser", "Settings", "Photos"})
+    for (const char* name : {"Phone", "Messages", "Calendar", "Files", "Calculator", "Notes", "Browser", "Settings", "Photos"})
         if (const Rect r = p.find(name); r.w > 0 && r.y < kHeight - 60) faces.push_back(r.inset(6));
     ui::Surface last = p.shot();
     int turns = 0, most = 0;
@@ -395,22 +504,208 @@ void test_tile_stays_inside(ui::Font& f) {
     CHECK(differences(before, after, r) > 0);
     CHECK(differences(before, after) == differences(before, after, {r.x, r.y, r.w + 1, r.h + 1}));
 }
+// ---------------------------------------------------------------- the design
+// Positions from the design board for Start: 390 by 844.
+bool at(Rect r, float x, float y, float w, float h) { return std::fabs(r.x - x) < 1.5f && std::fabs(r.y - y) < 1.5f && std::fabs(r.w - w) < 1.5f && std::fabs(r.h - h) < 1.5f; }
+void test_design_layout(ui::Font& f) {
+    Phone p(f);
+    p.shell.set_reduce_motion(true);
+    p.unlock(); p.wait(1);
+    CHECK(at(p.find("Phone"), 14, 42, 176, 176));
+    CHECK(at(p.find("Messages"), 200, 42, 176, 176));
+    CHECK(at(p.find("Calendar"), 14, 228, 362, 176));
+    CHECK(at(p.find("Files"), 14, 414, 83, 83) && at(p.find("Calculator"), 107, 414, 83, 83));
+    CHECK(at(p.find("Notes"), 200, 414, 176, 176));
+    CHECK(at(p.find("Browser"), 14, 507, 83, 83) && at(p.find("Settings"), 107, 507, 83, 83));
+    CHECK(at(p.find("Photos"), 14, 600, 362, 176));
+    CHECK(pixel(p.shot(), 7, 400) == 0xff000000u); // black behind the tiles
+}
+// A locked phone shows the clock, the next event and what is waiting.
+void test_lock_screen(ui::Font& f) {
+    Phone p(f);
+    p.shell.set_reduce_motion(true);
+    p.shell.advance(kFrame);
+    const ui::Surface shown = p.shot();
+    p.shell.update({.id = preview::kMessages, .count = 0});
+    p.shell.advance(kFrame);
+    CHECK(differences(shown, p.shot(), {0, 760, 200, 40}) > 0); // the count went away
+    CHECK(differences(shown, p.shot(), {0, 0, kWidth, 300}) == 0);
+    CHECK(p.shell.elements().size() == 1);
+}
+void test_stopped(ui::Font& f) {
+    Phone p(f);
+    p.shell.set_reduce_motion(true);
+    p.unlock(); p.wait(1);
+    p.tap(p.find("Notes").centre());
+    p.shell.type("tea");
+    p.shell.session().crash(preview::kNotes);
+    p.wait(0.5f);
+    CHECK(p.shell.view() == View::start); // the app left the screen
+    const Rect r = p.find("Notes, stopped");
+    CHECK(r.w > 0 && pixel(p.shot(), r.x + 1, r.y + 1) == 0xffffffffu && pixel(p.shot(), r.x + 8, r.y + 8) == 0xff000000u);
+    CHECK(p.shell.session().app(preview::kNotes)->saved.starts_with("Saved at "));
+    p.tap(r.centre());
+    CHECK(p.shell.view() == View::app);
+    p.shell.home(); p.wait(1);
+    CHECK(p.find("Notes, stopped").w == 0 && p.find("Notes").w > 0);
+}
+void test_panel(ui::Font& f) {
+    Phone p(f);
+    p.unlock(); p.wait(1);
+    p.drag({200, 10}, {200, 600}); p.release();
+    CHECK(p.shell.view() == View::panel);
+    CHECK(at(p.find("Wi-Fi, on"), 20, 46, 80, 84) && at(p.find("Bluetooth, off"), 110, 46, 80, 84));
+    p.tap(p.find("Bluetooth, off").centre());
+    CHECK(p.shell.device().bluetooth && p.find("Bluetooth, on").w > 0);
+    p.tap(p.find("Flight mode, off").centre());
+    CHECK(p.shell.device().flight && !p.shell.device().wifi && !p.shell.device().bluetooth);
+    p.tap(p.find("Flight mode, on").centre());
+    CHECK(!p.shell.device().flight && p.shell.device().wifi);
+    p.tap(p.find("Rotate, on").centre());
+    CHECK(!p.shell.device().rotate);
+    const float before = p.shell.device().brightness;
+    p.drag({100, 191}, {330, 191}); p.release();
+    CHECK(before < 0.7f && p.shell.device().brightness > 0.85f && p.shell.view() == View::panel);
+    CHECK(p.find("From Meera").w > 0 && p.find("From Backup finished").w > 0);
+    p.tap(p.find("From Meera").centre());
+    CHECK(p.shell.view() == View::app); // the app that said it
+    p.shell.home(); p.wait(1);
+    p.tap({200, 18}); // tapping the status bar opens it too
+    CHECK(p.shell.view() == View::panel);
+    p.tap(p.find("Clear all").centre());
+    CHECK(p.find("From Meera").w == 0 && p.shell.session().notices().empty());
+    CHECK(p.find("Messages, ").w == 0 || p.shell.session().app(preview::kMessages)->count == 0);
+    p.drag({200, 780}, {200, 200}); p.release();
+    CHECK(p.shell.view() == View::start && p.find("Messages, 2 new").w == 0);
+    p.shell.open_panel(); p.wait(1);
+    p.shell.back(); p.wait(1);
+    CHECK(p.shell.view() == View::start);
+}
+void test_switcher(ui::Font& f) {
+    Phone p(f);
+    p.unlock(); p.wait(1);
+    for (const char* name : {"Files", "Photos", "Notes"}) { p.tap(p.find(name).centre()); p.shell.home(); p.wait(1); }
+    p.shell.pointer_down(p.find("Back").centre()); p.wait(0.6f); p.shell.pointer_up(); p.wait(1); // hold Back
+    CHECK(p.shell.view() == View::switcher);
+    const Rect notes = p.find("Notes, open"), photos = p.find("Photos, asleep"), files = p.find("Files, asleep");
+    CHECK(notes.w > 0 && photos.w > 0 && files.w > 0 && notes.y < photos.y && photos.y < files.y); // latest first
+    p.tap(p.find("Close Photos").centre());
+    CHECK(p.find("Photos, asleep").w == 0 && p.shell.session().running().size() == 2);
+    p.tap(p.find("Files, asleep").centre());
+    CHECK(p.shell.view() == View::app && p.shell.session().running().front() == preview::kFiles);
+    p.shell.home(); p.wait(1);
+    p.shell.open_switcher(); p.wait(1);
+    p.tap(p.find("Close Files").centre()); p.tap(p.find("Close Notes").centre());
+    CHECK(p.shell.session().running().empty() && p.shell.view() == View::switcher);
+    p.shell.back(); p.wait(1);
+    CHECK(p.shell.view() == View::start);
+}
+// The apps run inside the shell: they get the touches, the keys and Back.
+void test_apps_inside(ui::Font& f) {
+    Phone p(f);
+    p.unlock(); p.wait(1);
+    p.tap(p.find("Settings").centre());
+    CHECK(p.shell.view() == View::app && p.find("Wi-Fi").w > 0);
+    p.tap(p.find("Wi-Fi").centre());
+    p.tap(p.find("Wi-Fi, on").centre());
+    CHECK(!p.shell.device().wifi);
+    p.tap(p.find("Back").centre());
+    CHECK(p.shell.view() == View::app && p.find("Bluetooth").w > 0); // back inside the app first
+    p.tap(p.find("Back").centre());
+    CHECK(p.shell.view() == View::start);
+    p.tap(p.find("Calculator").centre());
+    p.shell.type("7*6="); p.wait(0.5f);
+    CHECK(p.find("7").w > 0);
+    p.shell.home(); p.wait(1);
+    // Uninstalling an app takes its tile and its row with it.
+    p.shell.session().uninstall(preview::kNotes);
+    p.wait(1);
+    CHECK(p.find("Notes").w == 0 && !p.shell.grid().find(preview::kNotes) && sound(p.shell.grid()));
+    p.tap(p.find("All apps").centre());
+    CHECK(p.find("Notes").w == 0);
+}
+void test_search_everywhere(ui::Font& f) {
+    Phone p(f);
+    p.unlock(); p.wait(1);
+    p.tap(p.find("All apps").centre());
+    p.tap(p.find("Search field").centre());
+    CHECK(p.find("q").w > 0); // the keyboard came up
+    for (const char* key : {"b", "l", "u"}) p.tap(p.find(key).centre());
+    CHECK(p.shell.search() == "blu" && p.find("Bluetooth, in Settings").w > 0);
+    for (int i = 0; i < 3; ++i) p.shell.backspace();
+    p.shell.type("lease"); p.wait(0.5f);
+    CHECK(p.find("Lease renewal.pdf, in Files").w > 0);
+    p.tap(p.find("Lease renewal.pdf, in Files").centre());
+    CHECK(p.shell.view() == View::app && p.find("Lease renewal.pdf").w > 0);
+}
+void test_keyboard_focus(ui::Font& f) {
+    Phone p(f);
+    p.shell.set_reduce_motion(true);
+    p.shell.key(Key::enter); p.wait(0.5f);
+    CHECK(p.shell.view() == View::start); // Enter unlocks
+    const ui::Surface plain = p.shot();
+    p.shell.key(Key::down);
+    CHECK(differences(plain, p.shot()) > 100); // the highlight is drawn
+    p.shell.key(Key::enter); p.wait(0.5f);
+    CHECK(p.shell.view() == View::app);
+    p.shell.back(); p.wait(0.5f);
+    for (int i = 0; i < 60; ++i) { p.shell.key(static_cast<Key>(i % 4)); p.wait(0.05f); CHECK(sound(p.shell.grid())); }
+}
+void test_pin(ui::Font& f) {
+    int tries = 0;
+    policy::Guard guard([&tries](std::string_view pin) { ++tries; return pin == "4826"; });
+    Phone p(f);
+    p.shell.set_reduce_motion(true);
+    p.shell.set_guard(&guard, 9);
+    p.unlock(); p.wait(0.5f);
+    CHECK(p.shell.view() == View::lock && p.find("Digit 0").w > 0); // a PIN is asked for
+    p.shell.home(); p.shell.type("n"); p.shell.open_panel(); p.shell.open_switcher(); p.wait(0.5f);
+    CHECK(p.shell.view() == View::lock);
+    auto enter = [&](const char* digits) { for (const char* d = digits; *d; ++d) p.tap(p.find(std::string("Digit ") + *d).centre()); p.tap(p.find("Unlock").centre()); };
+    for (int i = 0; i < 5; ++i) enter("1111");
+    CHECK(tries == 5 && p.shell.view() == View::lock);
+    enter("4826");
+    CHECK(tries == 5 && p.shell.view() == View::lock); // not even looked at yet
+    p.wait(31);
+    enter("4826");
+    CHECK(p.shell.view() == View::start);
+    p.shell.lock(); p.wait(0.5f);
+    p.unlock(); p.wait(0.5f);
+    CHECK(p.shell.view() == View::lock); // asked again after every lock
+}
+// Larger text stays inside its tile and its screen.
+void test_text_size(ui::Font& f) {
+    Phone p(f);
+    p.shell.set_reduce_motion(true);
+    p.unlock(); p.wait(1);
+    const ui::Surface small = p.shot();
+    p.shell.device().text_scale = 1.3f;
+    p.wait(0.5f);
+    CHECK(differences(small, p.shot()) > 500);
+    CHECK(differences(small, p.shot(), {0, 36, 13, 750}) == 0);
+    CHECK(at(p.find("Phone"), 14, 42, 176, 176)); // text grows, tiles do not move
+}
 // ---------------------------------------------------------------- wallpaper
 void test_wallpaper(ui::Font& f) {
     Phone p(f);
     p.shell.set_reduce_motion(true);
+    p.shell.set_scene(Scene::hills);
     std::vector<ui::Surface> seen;
     for (const float hour : {6.0f, 12.0f, 18.4f, 23.0f}) { p.shell.set_time(hour, "12:00", "Day"); p.shell.advance(kFrame); seen.push_back(p.shot()); }
     for (std::size_t i = 0; i + 1 < seen.size(); ++i) CHECK(differences(seen[i], seen[i + 1], {0, 40, kWidth, 300}) > 1000); // follows the time of day
     seen.clear();
     for (int i = 0; i < kScenes; ++i) { p.shell.set_scene(static_cast<Scene>(i)); p.shell.advance(kFrame); seen.push_back(p.shot()); }
     for (std::size_t i = 0; i < seen.size(); ++i) for (std::size_t j = i + 1; j < seen.size(); ++j) CHECK(differences(seen[i], seen[j]) > 1000);
+    p.shell.set_scene(Scene::hills);
+    p.shell.device().start_wallpaper = true;
     p.unlock(); p.wait(1);
     const ui::Surface top = p.shot();
     p.drag({200, 600}, {200, 400}); p.release();
     CHECK(differences(top, p.shot(), {0, 100, 13, 600}) > 100); // the view shifts as you scroll
 
     Phone live(f);
+    live.shell.set_scene(Scene::hills);
+    live.shell.device().start_wallpaper = true;
     live.unlock(); live.wait(3);
     float longest = 0;
     for (int i = 0; i < 120; ++i) { live.shell.advance(kFrame); longest = std::max(longest, live.shell.next_frame_in()); }
@@ -448,7 +743,8 @@ void measure(ui::Font& f, float scale) {
         }
         std::printf("  %-28s %4dx%-4d  average %5.2f ms  worst %5.2f ms\n", name, p.frame.width(), p.frame.height(), total / kFrames, worst);
     };
-    for (const auto& [scene, name] : {std::pair{Scene::hills, "resting, hills"}, std::pair{Scene::sea, "resting, sea"}, std::pair{Scene::lights, "resting, northern lights"}, std::pair{Scene::city, "resting, city"}}) {
+    p.shell.device().start_wallpaper = true;
+    for (const auto& [scene, name] : {std::pair{Scene::picture, "resting, picture"}, std::pair{Scene::hills, "resting, hills"}, std::pair{Scene::sea, "resting, sea"}, std::pair{Scene::lights, "resting, northern lights"}, std::pair{Scene::city, "resting, city"}}) {
         p.shell.set_scene(scene); p.wait(1.5f);
         run(name, [](int) {});
     }
@@ -482,6 +778,19 @@ int main(int argc, char** argv) {
     test_clock_not_frames(*font);
     test_finger_tracking(*font);
     test_interrupt(*font);
+    test_drawer_order(*font);
+    test_search_ranking(*font);
+    test_drawer_motion(*font);
+    test_design_layout(*font);
+    test_lock_screen(*font);
+    test_stopped(*font);
+    test_panel(*font);
+    test_switcher(*font);
+    test_apps_inside(*font);
+    test_search_everywhere(*font);
+    test_keyboard_focus(*font);
+    test_pin(*font);
+    test_text_size(*font);
     test_tiles_take_turns(*font);
     test_tile_looks(*font);
     test_tile_stays_inside(*font);

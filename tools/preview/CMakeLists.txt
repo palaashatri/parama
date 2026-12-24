@@ -20,9 +20,18 @@ add_library(parama-ui STATIC
   ${ROOT}/ui/src/page.cpp ${ROOT}/ui/src/path.cpp ${ROOT}/ui/src/picture.cpp ${ROOT}/ui/src/text.cpp)
 target_include_directories(parama-ui PUBLIC ${ROOT}/ui/include)
 target_link_libraries(parama-ui PRIVATE PkgConfig::FREETYPE)
-add_library(parama-start STATIC ${ROOT}/shells/start/src/grid.cpp ${ROOT}/shells/start/src/shell.cpp ${ROOT}/shells/start/src/wallpaper.cpp)
+add_library(parama-policy STATIC ${ROOT}/services/app-policy/src/guard.cpp ${ROOT}/services/app-policy/src/permissions.cpp)
+target_include_directories(parama-policy PUBLIC ${ROOT}/services/app-policy/include)
+add_library(parama-apps STATIC
+  ${ROOT}/apps/src/calculator.cpp ${ROOT}/apps/src/clock.cpp ${ROOT}/apps/src/files.cpp
+  ${ROOT}/apps/src/notes.cpp ${ROOT}/apps/src/photos.cpp ${ROOT}/apps/src/settings.cpp)
+target_include_directories(parama-apps PUBLIC ${ROOT}/apps/include)
+target_link_libraries(parama-apps PUBLIC parama-ui parama-policy)
+add_library(parama-start STATIC
+  ${ROOT}/shells/start/src/face.cpp ${ROOT}/shells/start/src/grid.cpp ${ROOT}/shells/start/src/screens.cpp
+  ${ROOT}/shells/start/src/session.cpp ${ROOT}/shells/start/src/shell.cpp ${ROOT}/shells/start/src/wallpaper.cpp)
 target_include_directories(parama-start PUBLIC ${ROOT}/shells/start/include)
-target_link_libraries(parama-start PUBLIC parama-ui)
+target_link_libraries(parama-start PUBLIC parama-ui parama-apps)
 if(SDL2_FOUND)
   add_executable(parama-preview main.cpp sample.cpp)
   target_link_libraries(parama-preview PRIVATE parama-start PkgConfig::SDL2)
@@ -32,15 +41,8 @@ target_include_directories(start-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(start-test PRIVATE parama-start)
 add_executable(toolkit-test ${ROOT}/tools/tests/test_toolkit.cpp)
 target_link_libraries(toolkit-test PRIVATE parama-ui)
-add_library(parama-policy STATIC ${ROOT}/services/app-policy/src/guard.cpp ${ROOT}/services/app-policy/src/permissions.cpp)
-target_include_directories(parama-policy PUBLIC ${ROOT}/services/app-policy/include)
 add_executable(policy-test ${ROOT}/tools/tests/test_policy.cpp)
 target_include_directories(policy-test PRIVATE ${ROOT}/ui/include)
 target_link_libraries(policy-test PRIVATE parama-policy parama-ui)
-add_library(parama-apps STATIC
-  ${ROOT}/apps/src/calculator.cpp ${ROOT}/apps/src/clock.cpp ${ROOT}/apps/src/files.cpp
-  ${ROOT}/apps/src/notes.cpp ${ROOT}/apps/src/photos.cpp ${ROOT}/apps/src/settings.cpp)
-target_include_directories(parama-apps PUBLIC ${ROOT}/apps/include)
-target_link_libraries(parama-apps PUBLIC parama-ui parama-policy)
 add_executable(apps-test ${ROOT}/tools/tests/test_apps.cpp)
 target_link_libraries(apps-test PRIVATE parama-apps)

@@ -1,5 +1,6 @@
 #include "parama/start/wallpaper.hpp"
 #include "parama/ui/motion.hpp"
+#include "parama/ui/picture.hpp"
 namespace parama::start {
 using namespace ui;
 namespace {
@@ -240,6 +241,7 @@ void draw_city(Canvas& c, Rect a, const WallpaperState& s) {
 void draw_wallpaper(Canvas& canvas, Rect a, const WallpaperState& s) {
     Canvas c = canvas.clipped(a);
     switch (s.scene) {
+    case Scene::picture: ui::draw_landscape(c, a); break;
     case Scene::hills: draw_hills(c, a, s); break;
     case Scene::sea: draw_sea(c, a, s); break;
     case Scene::lights: draw_lights(c, a, s); break;

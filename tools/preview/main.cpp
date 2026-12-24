@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <string>
 #include "sample.hpp"
 using namespace parama;
 using namespace parama::start;
@@ -95,6 +96,71 @@ int tour(Shell& s, float scale, int rate) {
     }
     return 0;
 }
+// ---- pictures of each screen on the design boards
+struct Boards {
+    ui::Font& font;
+    std::string folder;
+    float scale;
+    bool ok = true;
+    struct Phone {
+        preview::Sample sample;
+        Shell shell;
+        explicit Phone(ui::Font& f) : shell(f, preview::sample_apps(), kWidth, kHeight) {
+            preview::sample_layout(shell);
+            sample.install(shell.session());
+        }
+        void wait(float seconds) { for (float t = 0; t < seconds; t += 1.0f / 60) shell.advance(1.0f / 60); }
+        void tap(const char* name) {
+            for (const Element& e : shell.elements()) {
+                if (!e.name.starts_with(name)) continue;
+                shell.pointer_down(e.area.centre()); wait(0.05f); shell.pointer_up(); wait(1.2f);
+                return;
+            }
+            std::fprintf(stderr, "Nothing called %s on the screen\n", name);
+        }
+        void unlock() { shell.pointer_down({200, 700}); shell.pointer_move({200, 100}); shell.advance(1.0f / 60); shell.pointer_up(); wait(1.5f); }
+        void find(const char* name) { tap("All apps"); shell.type(name); wait(0.3f); tap(name); }
+    };
+    void save(Shell& s, const char* name) {
+        ui::Surface frame;
+        s.draw(frame, scale);
+        std::FILE* f = std::fopen((folder + "/" + name + ".ppm").c_str(), "wb");
+        if (!f) { ok = false; return; }
+        std::fprintf(f, "P6\n%d %d\n255\n", frame.width(), frame.height());
+        for (const std::uint32_t p : frame.pixels()) for (int shift : {16, 8, 0}) std::fputc(static_cast<int>(p >> shift) & 255, f);
+        ok = std::fclose(f) == 0 && ok;
+    }
+    template <typename Do> void shot(const char* name, Do steps) {
+        Phone p(font);
+        steps(p);
+        p.wait(0.5f);
+        save(p.shell, name);
+    }
+    int all() {
+        shot("Lock", [](Phone&) {});
+        shot("Main", [](Phone& p) { p.unlock(); });
+        shot("Apps", [](Phone& p) { p.unlock(); p.tap("All apps"); });
+        shot("Panel", [](Phone& p) { p.unlock(); p.shell.open_panel(); });
+        shot("Switcher", [](Phone& p) {
+            p.unlock();
+            for (const char* app : {"Files", "Photos", "Notes"}) { p.tap(app); p.tap("Start"); }
+            p.shell.open_switcher();
+        });
+        shot("Stopped", [](Phone& p) { p.unlock(); p.tap("Notes"); p.shell.session().crash(preview::kNotes); });
+        shot("Settings", [](Phone& p) { p.unlock(); p.tap("Settings"); });
+        shot("Access", [](Phone& p) {
+            p.unlock(); p.tap("Settings");
+            p.shell.pointer_down({200, 700}); p.shell.pointer_move({200, 200}); p.shell.advance(0.2f); p.shell.pointer_up(); p.wait(2);
+            p.tap("What apps can use"); p.tap("Notes");
+        });
+        shot("Files", [](Phone& p) { p.unlock(); p.tap("Files"); });
+        shot("Notes", [](Phone& p) { p.unlock(); p.tap("Notes"); });
+        shot("Clock", [](Phone& p) { p.unlock(); p.find("Clock"); });
+        shot("Calculator", [](Phone& p) { p.unlock(); p.tap("Calculator"); });
+        shot("Photos", [](Phone& p) { p.unlock(); p.tap("Photos"); });
+        return ok ? 0 : 1;
+    }
+};
 int window(Shell& s, float scale, float fixed_hour) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) { std::fprintf(stderr, "No display: %s\n", SDL_GetError()); return 1; }
     SDL_Window* win = SDL_CreateWindow("PARAMA", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, static_cast<int>(kWidth * scale), static_cast<int>(kHeight * scale), 0);
@@ -127,6 +193,14 @@ int window(Shell& s, float scale, float fixed_hour) {
                 if (e.key.keysym.sym == SDLK_ESCAPE) s.back();
                 else if (e.key.keysym.sym == SDLK_HOME) s.home();
                 else if (e.key.keysym.sym == SDLK_BACKSPACE) s.backspace();
+                else if (e.key.keysym.sym == SDLK_UP) s.key(Key::up);
+                else if (e.key.keysym.sym == SDLK_DOWN) s.key(Key::down);
+                else if (e.key.keysym.sym == SDLK_LEFT) s.key(Key::left);
+                else if (e.key.keysym.sym == SDLK_RIGHT) s.key(Key::right);
+                else if (e.key.keysym.sym == SDLK_RETURN) s.key(Key::enter);
+                else if (e.key.keysym.sym == SDLK_F6) s.open_panel();
+                else if (e.key.keysym.sym == SDLK_F7) s.open_switcher();
+                else if (e.key.keysym.sym == SDLK_F9) s.session().crash(preview::kNotes);
                 else if (e.key.keysym.sym == SDLK_F2) s.set_reduce_motion(reduced = !reduced);
                 else if (e.key.keysym.sym == SDLK_F5) s.lock();
                 else if (e.key.keysym.sym == SDLK_F4) s.set_scene(static_cast<Scene>(scene = (scene + 1) % kScenes));
@@ -151,22 +225,33 @@ int main(int argc, char** argv) {
     const char* font_path = "third_party/sofia-sans/SofiaSans.ttf";
     float scale = 1, hour = -1;
     int rate = 0;
+    const char* boards = nullptr;
+    std::string pin;
     for (int i = 1; i < argc; ++i) {
         const auto value = [&] { return i + 1 < argc ? argv[++i] : ""; };
         if (std::strcmp(argv[i], "--scale") == 0) scale = std::clamp(static_cast<float>(std::atof(value())), 0.5f, 4.0f);
         else if (std::strcmp(argv[i], "--font") == 0) font_path = value();
         else if (std::strcmp(argv[i], "--hour") == 0) hour = std::clamp(static_cast<float>(std::atof(value())), 0.0f, 23.99f);
+        else if (std::strcmp(argv[i], "--boards") == 0) boards = value();
+        else if (std::strcmp(argv[i], "--pin") == 0) pin = value();
         else if (std::strcmp(argv[i], "--tour") == 0) rate = std::clamp(std::atoi(value()), 1, 240);
         else {
-            std::fprintf(stderr, "Usage: %s [--scale N] [--hour 0-24] [--font FILE] [--tour FRAMES_PER_SECOND]\n"
-                                 "Mouse: tap, drag, hold. Type to search. Esc: back. Home: Start. F2: reduce motion. F3: next hour. F4: next wallpaper. F5: lock.\n", argv[0]);
+            std::fprintf(stderr, "Usage: %s [--scale N] [--hour 0-24] [--font FILE] [--pin DIGITS] [--tour FRAMES_PER_SECOND] [--boards FOLDER]\n"
+                                 "Mouse: tap, drag, hold. Type to search. Arrows and Enter: move and choose. Esc: back. Home: Start.\n"
+                                 "F2: reduce motion. F3: next hour. F4: next wallpaper. F5: lock. F6: quick panel. F7: open apps. F9: stop Notes.\n", argv[0]);
             return 2;
         }
     }
     const std::vector<std::uint8_t> bytes = read_file(font_path);
     const auto font = ui::Font::open(bytes);
     if (!font) { std::fprintf(stderr, "Could not read the font %s; run this from the repository\n", font_path); return 1; }
+    if (boards) return Boards{*font, boards, scale}.all();
+    preview::Sample sample; // the programs outlive the session
     Shell shell(*font, preview::sample_apps(), kWidth, kHeight);
     preview::sample_layout(shell);
+    sample.install(shell.session());
+    // The preview's PIN is only for trying the lock screen.
+    policy::Guard guard([pin](std::string_view typed) { return typed == pin; });
+    if (!pin.empty()) shell.set_guard(&guard, static_cast<std::uint32_t>(std::time(nullptr)));
     return rate > 0 ? tour(shell, scale, rate) : window(shell, scale, hour);
 }
