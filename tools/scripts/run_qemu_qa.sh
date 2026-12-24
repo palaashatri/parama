@@ -61,10 +61,15 @@ done
 [[ -n "$firmware" ]] || { echo '[QEMU][ERROR] No UEFI firmware found for this CPU' >&2; exit 2; }
 
 # The copies, logs and report under $QA belong to one run, so hold a lock on it.
-# The lock sits beside $QA because $QA is emptied here.
+# The lock sits beside $QA because $QA is replaced below.
 mkdir -p "$(dirname "$QA")"
 exec 9>"$QA.lock"
 flock -n 9 || { echo "[QEMU][ERROR] Another $ARCH boot QA is running in this checkout" >&2; exit 2; }
+# Make everything ready beside the last report. It is replaced only once this run
+# is sure to boot something.
+REPORT="$QA"
+QA="$REPORT.next"
+trap 'rm -rf -- "$REPORT.next"' EXIT
 rm -rf -- "$QA"
 mkdir -p "$QA"
 RENDERER="$QA/render_splash"
@@ -104,6 +109,13 @@ if [[ "$ARCH" == arm64 ]]; then
 fi
 
 exec 8>&- # every file to be booted is now under $QA
+
+rm -rf -- "$REPORT"
+mv -- "$QA" "$REPORT"
+CONFIGS=("${CONFIGS[@]//"$QA"/"$REPORT"}")
+ISO="$REPORT/tested.iso"
+RENDERER="$REPORT/render_splash"
+QA="$REPORT"
 
 {
     echo "PARAMA QEMU boot QA, $ARCH ($(date -u +%Y-%m-%dT%H:%M:%SZ))"

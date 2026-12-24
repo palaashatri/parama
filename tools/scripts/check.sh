@@ -5,6 +5,7 @@ cd "$ROOT"
 : "${CC:=clang}"
 mkdir -p build/tests
 bash tools/tests/test_build_lock.sh
+bash tools/tests/test_qa_keeps_report.sh
 "$CC" -std=c2x -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -Ikernel/include -Ithird_party tools/tests/test_memory.c kernel/core/memory/boot_alloc.c \
     -o build/tests/test_memory
