@@ -28,80 +28,127 @@ void set_clock(Shell& s, float hour, const char* date) {
     std::snprintf(text, sizeof text, "%02d:%02d", minutes / 60, minutes % 60);
     s.set_time(hour, text, date);
 }
-// ---- the tour: what a finger does, and when
-struct Finger { float at; enum { down, move, up, key, back, home, lock, hour, scene } what; float x, y, seconds; const char* text; };
-constexpr Finger kTour[] = {
-    {1.3f, Finger::down, 200, 720, 0, ""}, {1.3f, Finger::move, 205, 260, 0.32f, ""}, {1.64f, Finger::up, 0, 0, 0, ""},      // unlock
-    {6.4f, Finger::down, 210, 640, 0, ""}, {6.4f, Finger::move, 208, 250, 0.35f, ""}, {6.78f, Finger::up, 0, 0, 0, ""},      // scroll
-    {8.4f, Finger::down, 190, 300, 0, ""}, {8.4f, Finger::move, 195, 640, 0.25f, ""}, {8.67f, Finger::up, 0, 0, 0, ""},
-    {10.0f, Finger::down, 290, 500, 0, ""}, {10.55f, Finger::move, 290, 500, 0.1f, ""},                                      // hold Notes, carry it
-    {10.8f, Finger::move, 105, 330, 0.8f, ""}, {12.3f, Finger::move, 290, 330, 0.6f, ""}, {13.3f, Finger::move, 100, 330, 0.5f, ""}, {14.2f, Finger::up, 0, 0, 0, ""},
-    {14.9f, Finger::down, 186, 408, 0, ""}, {14.98f, Finger::up, 0, 0, 0, ""},                                              // resize it
-    {15.9f, Finger::down, 95, 320, 0, ""}, {15.98f, Finger::up, 0, 0, 0, ""},
-    {16.8f, Finger::down, 372, 575, 0, ""}, {16.88f, Finger::up, 0, 0, 0, ""}, {17.6f, Finger::back, 0, 0, 0, ""},
-    {18.0f, Finger::hour, 0, 21.2f, 3.4f, ""},                                                                               // dusk to night
-    {21.6f, Finger::down, 340, 560, 0, ""}, {21.6f, Finger::move, 60, 552, 0.28f, ""}, {21.9f, Finger::up, 0, 0, 0, ""},     // app list
-    {23.3f, Finger::down, 200, 620, 0, ""}, {23.3f, Finger::move, 200, 330, 0.3f, ""}, {23.63f, Finger::up, 0, 0, 0, ""},
-    {25.0f, Finger::down, 42, 0, 0, "Letters"}, {25.08f, Finger::up, 0, 0, 0, ""},                                          // jump to a letter
-    {26.2f, Finger::down, 0, 0, 0, "Jump to C"}, {26.28f, Finger::up, 0, 0, 0, ""},
-    {27.5f, Finger::key, 0, 0, 0, "n"}, {27.8f, Finger::key, 0, 0, 0, "o"},                                                  // search
-    {28.7f, Finger::down, 0, 0, 0, "Notes"}, {28.8f, Finger::up, 0, 0, 0, ""},                                              // open, close, home
-    {30.6f, Finger::back, 0, 0, 0, ""}, {31.5f, Finger::home, 0, 0, 0, ""},
-    {33.0f, Finger::down, 0, 0, 0, "Messages"}, {33.12f, Finger::up, 0, 0, 0, ""}, {34.9f, Finger::back, 0, 0, 0, ""},
-    {36.0f, Finger::lock, 0, 0, 0, ""}, {38.4f, Finger::scene, 2, 0, 0, ""}, {42.0f, Finger::scene, 3, 0, 0, ""}, {45.6f, Finger::scene, 1, 0, 0, ""},  // other wallpapers
-    {45.6f, Finger::hour, 0, 31.2f, 4.0f, ""},
-    {51.0f, Finger::down, 200, 720, 0, ""}, {51.0f, Finger::move, 205, 260, 0.32f, ""}, {51.34f, Finger::up, 0, 0, 0, ""},
-};
-constexpr float kTourLength = 54;
-int tour(Shell& s, float scale, int rate) {
-    ui::Surface frame;
-    std::vector<std::uint8_t> out;
-    ui::Vec2 finger, from, to;
-    float hour = 18.35f, hour_from = hour, hour_to = hour, move_start = -1, move_length = 0, hour_start = -1, hour_length = 0;
-    set_clock(s, hour, "Wednesday, 23 December");
-    std::size_t next = 0;
-    for (int f = 0; f < static_cast<int>(kTourLength) * rate; ++f) {
-        const float now = static_cast<float>(f) / static_cast<float>(rate);
-        for (; next < std::size(kTour) && kTour[next].at <= now; ++next) {
-            const Finger& e = kTour[next];
-            switch (e.what) {
-            case Finger::down: {
-                finger = {e.x, e.y};
-                if (*e.text) for (const Element& el : s.elements()) if (el.name.starts_with(e.text) && el.area.y > 90 && el.area.y < 760) { finger = el.area.centre(); break; }
-                if (std::strcmp(e.text, "Letters") == 0) finger.x = 42;
-                s.pointer_down(finger);
-                break;
-            }
-            case Finger::move: from = finger; to = {e.x, e.y}; move_start = e.at; move_length = e.seconds; break;
-            case Finger::up: if (move_start >= 0) { finger = to; s.pointer_move(finger); move_start = -1; } s.pointer_up(); break;
-            case Finger::key: s.type(e.text); break;
-            case Finger::back: s.back(); break;
-            case Finger::home: s.home(); break;
-            case Finger::lock: s.lock(); break;
-            case Finger::scene: s.set_scene(static_cast<Scene>(static_cast<int>(e.x))); break;
-            case Finger::hour: hour_from = hour; hour_to = e.y; hour_start = e.at; hour_length = e.seconds; break;
-            }
-        }
-        if (move_start >= 0) {
-            const float t = ui::clamp01((now - move_start) / move_length);
-            finger = from + (to - from) * (move_length > 0.4f ? ui::ease_in_out(t) : t);
-            s.pointer_move(finger);
-            if (t >= 1) move_start = -1;
-        }
-        if (hour_start >= 0) { hour = ui::mix(hour_from, hour_to, ui::ease_in_out((now - hour_start) / hour_length)); set_clock(s, hour, "Wednesday, 23 December"); }
-        s.advance(1.0f / static_cast<float>(rate));
-        s.draw(frame, scale);
-        out.clear();
-        for (const std::uint32_t p : frame.pixels()) for (int shift : {16, 8, 0}) out.push_back(static_cast<std::uint8_t>(p >> shift));
-        if (std::fwrite(out.data(), 1, out.size(), stdout) != out.size()) return 1;
-    }
-    return 0;
-}
 // Raw RGB, one frame, for the tours.
 bool write_frame(const ui::Surface& frame, std::vector<std::uint8_t>& out) {
     out.clear();
     for (const std::uint32_t p : frame.pixels()) for (int shift : {16, 8, 0}) out.push_back(static_cast<std::uint8_t>(p >> shift));
     return std::fwrite(out.data(), 1, out.size(), stdout) == out.size();
+}
+// The phone: a walk through every screen, tapping things by their names.
+int phone_tour(Shell& s, float scale, int rate) {
+    ui::Surface frame;
+    std::vector<std::uint8_t> out;
+    float now = 0, hour = 18.35f;
+    bool ok = true;
+    const float step = 1.0f / static_cast<float>(rate);
+    auto run = [&](float seconds) {
+        for (const float end = now + seconds; now < end && ok; now += step) {
+            s.advance(step);
+            s.draw(frame, scale);
+            ok = write_frame(frame, out);
+        }
+    };
+    auto find = [&](std::string_view name) {
+        for (const ui::Element& e : s.elements()) if (e.name.starts_with(name)) return e.area.centre();
+        std::fprintf(stderr, "Nothing called %.*s on the screen\n", static_cast<int>(name.size()), name.data());
+        ok = false;
+        return ui::Vec2{-10, -10};
+    };
+    auto tap = [&](ui::Vec2 at) { s.pointer_down(at); run(0.1f); s.pointer_up(); run(1.0f); };
+    auto press = [&](std::string_view name) { tap(find(name)); };
+    auto hold = [&](ui::Vec2 at) { s.pointer_down(at); run(0.7f); };
+    auto carry = [&](ui::Vec2 from, ui::Vec2 to, float seconds, bool quick = false) { // the finger is down at from
+        for (float t = step; t < seconds + step; t += step) {
+            const float along = ui::clamp01(t / seconds);
+            s.pointer_move(from + (to - from) * (quick ? along : ui::ease_in_out(along)));
+            run(step);
+        }
+    };
+    auto swipe = [&](ui::Vec2 from, ui::Vec2 to) { s.pointer_down(from); carry(from, to, 0.3f, true); s.pointer_up(); run(1.0f); };
+    auto evening = [&](float to, float seconds) {
+        const float from = hour;
+        for (float t = step; t < seconds + step; t += step) {
+            hour = ui::mix(from, to, ui::ease_in_out(ui::clamp01(t / seconds)));
+            set_clock(s, hour, "Wednesday, 23 December");
+            run(step);
+        }
+    };
+    set_clock(s, hour, "Wednesday, 23 December");
+    run(1.2f);
+    swipe({200, 720}, {205, 200}); // unlock
+    run(4.0f);                     // the tiles take turns
+    swipe({200, 700}, {200, 260});
+    swipe({190, 300}, {195, 700});
+    // Edit: hold Notes, carry it away and back, change its size.
+    const ui::Vec2 notes = find("Notes");
+    hold(notes);
+    carry(notes, {105, 130}, 0.9f);
+    run(0.5f);
+    carry({105, 130}, notes, 0.8f);
+    s.pointer_up();
+    run(0.8f);
+    press("Change size");
+    press("Change size");
+    press("Change size");
+    press("Change size");
+    s.back();
+    run(0.8f);
+    press("Messages");
+    s.back();
+    run(1.0f);
+    // All apps: letters, sorting, search.
+    press("All apps");
+    press("Letters, B");
+    press("Jump to N");
+    press("Sort by recent");
+    press("Sort by name");
+    for (const char* c : {"l", "e", "a", "s", "e"}) { s.type(c); run(0.2f); }
+    run(1.2f);
+    s.back();
+    run(0.4f);
+    s.home();
+    run(1.0f);
+    // Apps.
+    press("Calculator");
+    for (const char* key : {"C", "4", "2", "×", "7", "="}) press(key);
+    s.home();
+    run(1.0f);
+    press("Files");
+    s.home();
+    run(1.0f);
+    press("Settings");
+    press("Sound");
+    s.back();
+    run(0.5f);
+    s.home();
+    run(1.0f);
+    s.session().crash(preview::kNotes); // a stopped app, and opening it again
+    run(2.0f);
+    press("Notes, stopped");
+    s.home();
+    run(1.0f);
+    s.open_panel();
+    run(2.0f);
+    press("Bluetooth, off");
+    s.back();
+    run(1.0f);
+    s.open_switcher();
+    run(2.0f);
+    s.back();
+    run(0.8f);
+    s.home();
+    run(0.8f);
+    // The lock screen and the four live wallpapers.
+    s.lock();
+    run(1.5f);
+    for (const Scene scene : {Scene::hills, Scene::sea, Scene::lights, Scene::city}) {
+        s.set_scene(scene);
+        run(2.5f);
+    }
+    evening(31.2f, 4.0f);
+    s.set_scene(Scene::picture);
+    run(1.0f);
+    return ok ? 0 : 1;
 }
 // The monitor: open windows, move and resize one, type, minimise, search.
 int desktop_tour(ui::Font& font, float scale, int rate) {
@@ -142,12 +189,12 @@ int desktop_tour(ui::Font& font, float scale, int rate) {
     press("Files tile");
     press("Start");
     press("Notes tile");
-    for (const char* c : {" ", "a", "n", "d", " ", "c", "h", "a", "r", "g", "e", "r"}) { desk.type(c); run(0.08f); }
+    for (const char* c : {"a", "n", "d", " ", "c", "h", "a", "r", "g", "e", "r"}) { desk.type(c); run(0.08f); }
     press("Start");
     for (const char* c : {"c", "a", "l", "c"}) { desk.type(c); run(0.2f); }
     desk.type("\n");
     run(0.8f);
-    for (const char* key : {"7", "×", "6", "="}) press(key);
+    for (const char* key : {"C", "7", "×", "6", "="}) press(key);
     const ui::Rect calc = desk.frame(preview::kCalculator);
     drag({calc.x + 60, calc.y + 20}, {1160, 100});
     const ui::Rect files = desk.frame(preview::kFiles);
@@ -369,5 +416,5 @@ int main(int argc, char** argv) {
     // The preview's PIN is only for trying the lock screen.
     policy::Guard guard([pin](std::string_view typed) { return typed == pin; });
     if (!pin.empty()) shell.set_guard(&guard, static_cast<std::uint32_t>(std::time(nullptr)));
-    return rate > 0 ? tour(shell, scale, rate) : window(*font, shell, scale, hour);
+    return rate > 0 ? phone_tour(shell, scale, rate) : window(*font, shell, scale, hour);
 }
