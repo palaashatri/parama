@@ -1,49 +1,11 @@
 // The apps, driven the way a finger drives them: by what is on the screen.
-#include "check.hpp"
+#include "screen.hpp"
 #include <algorithm>
 #include <random>
 #include "parama/apps/apps.hpp"
 using namespace parama;
 using namespace parama::apps;
-using ui::Element;
-using ui::Rect;
-using ui::Vec2;
 namespace {
-constexpr Rect kPhoneArea{0, 36, 390, 756}, kWindowArea{0, 0, 696, 426};
-struct Screen {
-    ui::Page& page;
-    Rect area = kPhoneArea;
-    ui::Surface surface{700, 844};
-    void wait(float seconds = 0.6f) { for (float t = 0; t < seconds; t += kFrame) page.advance(kFrame); }
-    void draw() { surface.resize(surface.width(), surface.height()); ui::Canvas c(surface); page.draw(c, area); } // onto a clean surface
-    Rect find(std::string_view name) {
-        for (const Element& e : page.elements(area)) if (e.name.starts_with(name)) return e.area;
-        return {};
-    }
-    bool has(std::string_view name) { return find(name).w > 0; }
-    bool tap(std::string_view name) {
-        const Rect r = find(name);
-        if (r.w <= 0) { std::printf("  nothing called %.*s\n", static_cast<int>(name.size()), name.data()); for (const Element& e : page.elements(area)) std::printf("    [%s]\n", e.name.c_str()); return false; }
-        page.pointer_down(r.centre(), area);
-        wait(0.05f);
-        page.pointer_up();
-        wait();
-        return true;
-    }
-    void swipe(Vec2 from, Vec2 to) {
-        page.pointer_down(from, area);
-        for (int i = 1; i <= 10; ++i) { page.pointer_move(from + (to - from) * (static_cast<float>(i) / 10)); page.advance(kFrame); }
-        page.pointer_up();
-        wait(1);
-    }
-    // Every control has a name a screen reader can say, and stays on the screen.
-    void named() {
-        for (const Element& e : page.elements(area)) {
-            CHECK(!e.name.empty());
-            CHECK(e.area.x >= area.x - 1 && e.area.y >= area.y - 1 && e.area.right() <= area.right() + 1 && e.area.bottom() <= area.bottom() + 1);
-        }
-    }
-};
 void test_calculator(ui::Font& f) {
     ui::Device device;
     Calculator c;

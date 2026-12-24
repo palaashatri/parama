@@ -45,6 +45,12 @@ Shape shape(Icon icon) {
     case Icon::music: return {"M17 36V9l22-4v26", {{12, 36, 5}, {34, 31, 5}}};
     case Icon::minimise: return {"M10 34h28", {}};
     case Icon::maximise: return {"M10 10h28v28H10z", {}};
+    case Icon::video: return {"M6 12h26v24H6zM32 20l10-6v20l-10-6z", {}};
+    case Icon::play: return {"M16 10l22 14-22 14z", {}};
+    case Icon::pause: return {"M17 11v26M31 11v26", {}};
+    case Icon::next: return {"M10 12l18 12-18 12zM36 12v24", {}};
+    case Icon::previous: return {"M38 12L20 24l18 12zM12 12v24", {}};
+    case Icon::send: return {"M7 24L41 8 31 40l-8-12zM23 28l18-20", {}};
     }
     return {"", {}};
 }
