@@ -17,6 +17,12 @@ void over(std::uint32_t& below, std::uint32_t above) {
     if (a == 255) below = above;
     else if (above != 0) below = above + scale_pixel(below, 256 - a - (a >> 7));
 }
+// A see-through pixel over many: the same sum for each, with nothing to decide,
+// so the compiler can do several at once.
+void blend(std::uint32_t* out, int count, std::uint32_t above) {
+    const std::uint32_t a = above >> 24, keep = 256 - a - (a >> 7);
+    for (int x = 0; x < count; ++x) out[x] = above + scale_pixel(out[x], keep);
+}
 int down(float v) { return static_cast<int>(std::floor(v)); }
 int up(float v) { return static_cast<int>(std::ceil(v)); }
 } // namespace
@@ -105,8 +111,9 @@ void Canvas::fill(Rect area, Color color) {
         int inner0 = first, inner1 = last;
         if (covered(first, x0, x1) < 1) { over(out[first], premultiply(color, cy * covered(first, x0, x1))); ++inner0; }
         if (inner1 > inner0 && covered(last - 1, x0, x1) < 1) { --inner1; over(out[inner1], premultiply(color, cy * covered(inner1, x0, x1))); }
-        if (whole >> 24 == 255) { if (inner1 > inner0) std::fill(out + inner0, out + inner1, whole); }
-        else for (int x = inner0; x < inner1; ++x) over(out[x], whole);
+        if (inner1 <= inner0) continue;
+        if (whole >> 24 == 255) std::fill(out + inner0, out + inner1, whole);
+        else if (whole >> 24 != 0) blend(out + inner0, inner1 - inner0, whole);
     }
 }
 void Canvas::outline(Rect r, float t, Color color) {
@@ -130,11 +137,19 @@ void Canvas::row_mask(int y, int x0, int count, const float* coverage, Color col
     std::uint32_t* out = target_->row(y) + x0;
     const std::uint32_t solid = premultiply(color, 1);
     float sum = 0;
-    for (int x = 0; x < count; ++x) {
+    for (int x = 0; x < count;) {
         sum += coverage[x];
+        // No edge crosses the pixels up to the next one that changes the sum, so
+        // they are all covered alike and can be done as one run.
+        int end = x + 1;
+        while (end < count && coverage[end] == 0) ++end;
         const float c = std::min(std::fabs(sum), 1.0f);
-        if (c > 0.998f) over(out[x], solid);
-        else if (c > 0.002f) over(out[x], scale_pixel(solid, static_cast<std::uint32_t>(c * 256)));
+        if (c > 0.002f) {
+            const std::uint32_t p = c > 0.998f ? solid : scale_pixel(solid, static_cast<std::uint32_t>(c * 256));
+            if (p >> 24 == 255) std::fill(out + x, out + end, p);
+            else for (int i = x; i < end; ++i) over(out[i], p);
+        }
+        x = end;
     }
 }
 // Exact-area antialiasing: each edge adds its signed coverage to the pixels it
@@ -216,8 +231,18 @@ void Canvas::image(const Surface& source, Vec2 at, float opacity) {
     for (int y = std::max(py, top_); y < std::min(py + source.height(), bottom_); ++y) {
         const std::uint32_t* in = source.row(y - py) - px;
         std::uint32_t* out = target_->row(y);
-        if (k == 256) for (int x = x0; x < x1; ++x) over(out[x], in[x]);
-        else for (int x = x0; x < x1; ++x) over(out[x], scale_pixel(in[x], k));
+        // Most pictures are solid from end to end, and such a row is copied, or
+        // faded, with nothing to decide pixel by pixel.
+        std::uint32_t all = 0xff000000u;
+        for (int x = x0; x < x1; ++x) all &= in[x];
+        const bool solid = all >> 24 == 255;
+        if (k == 256) {
+            if (solid) std::copy(in + x0, in + x1, out + x0);
+            else for (int x = x0; x < x1; ++x) over(out[x], in[x]);
+        } else if (solid) {
+            const std::uint32_t a = (255 * k) >> 8, keep = 256 - a - (a >> 7);
+            for (int x = x0; x < x1; ++x) out[x] = scale_pixel(in[x], k) + scale_pixel(out[x], keep);
+        } else for (int x = x0; x < x1; ++x) over(out[x], scale_pixel(in[x], k));
     }
 }
 void Canvas::project(const Surface& source, const Quad& corners, float opacity, float brightness) {
@@ -243,6 +268,15 @@ void Canvas::project(const Surface& source, const Quad& corners, float opacity, 
     const float sw = static_cast<float>(source.width()), sh = static_cast<float>(source.height());
     const int mx = source.width() - 1, my = source.height() - 1;
     const auto dim = static_cast<std::uint32_t>(clamp01(brightness) * 256), fade = static_cast<std::uint32_t>(clamp01(opacity) * 256);
+    // How far u and v move over one pixel, at most: twice what they do at the
+    // corners. A pixel further inside than that needs no edge smoothing.
+    float near_u = 0, near_v = 0;
+    constexpr float corner_u[] = {0, 1, 1, 0}, corner_v[] = {0, 0, 1, 1};
+    for (std::size_t i = 0; i < 4; ++i) {
+        const float inv = 2 / std::max(std::fabs(G * q[i].x + H * q[i].y + I), 1e-9f);
+        near_u = std::max(near_u, std::hypot(A - corner_u[i] * G, B - corner_u[i] * H) * inv);
+        near_v = std::max(near_v, std::hypot(D - corner_v[i] * G, E - corner_v[i] * H) * inv);
+    }
     for (int y = std::max(top_, down(min_y)); y < std::min(bottom_, up(max_y)); ++y) {
         std::uint32_t* out = target_->row(y);
         const float py = static_cast<float>(y) + 0.5f;
@@ -254,9 +288,12 @@ void Canvas::project(const Surface& source, const Quad& corners, float opacity, 
             const float nu = A * px + B * py + C, nv = D * px + E * py + F;
             const float u = nu * inv, v = nv * inv;
             // Distance to each edge in destination pixels gives smooth borders.
-            const float du = std::hypot(A - u * G, B - u * H) * std::fabs(inv), dv = std::hypot(D - v * G, E - v * H) * std::fabs(inv);
-            const float edge = std::min({u / du, (1 - u) / du, v / dv, (1 - v) / dv}) + 0.5f;
-            if (!(edge > 0)) continue;
+            float edge = 1;
+            if (!(u > near_u && u < 1 - near_u && v > near_v && v < 1 - near_v)) {
+                const float du = std::hypot(A - u * G, B - u * H) * std::fabs(inv), dv = std::hypot(D - v * G, E - v * H) * std::fabs(inv);
+                edge = std::min({u / du, (1 - u) / du, v / dv, (1 - v) / dv}) + 0.5f;
+                if (!(edge > 0)) continue;
+            }
             const float sx = std::clamp(u * sw - 0.5f, 0.0f, sw - 1), sy = std::clamp(v * sh - 0.5f, 0.0f, sh - 1);
             const int ix = static_cast<int>(sx), iy = static_cast<int>(sy);
             const auto fx = static_cast<std::uint32_t>((sx - static_cast<float>(ix)) * 256), fy = static_cast<std::uint32_t>((sy - static_cast<float>(iy)) * 256);

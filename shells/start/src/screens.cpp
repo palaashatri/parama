@@ -426,7 +426,10 @@ void Shell::draw_wallpaper_cache(int w, int h, float scale) {
     const Device& d = session_->device;
     const auto scene = static_cast<Scene>(std::clamp(d.wallpaper, 0, kScenes - 1));
     const bool picture = scene == Scene::picture, still = d.reduce_motion || battery_saver_;
-    const WallpaperState s{scene, d.hour, d.reduce_motion ? 5.0f : battery_saver_ ? still_time_ : now_, page_.value * 90, -scroll_[0].offset * 0.12f};
+    // The wallpaper moves behind a scroll in whole screen pixels: a smaller move
+    // would cost a repaint that looks the same.
+    const auto whole = [scale](float v) { return std::round(v * scale) / scale; };
+    const WallpaperState s{scene, d.hour, d.reduce_motion ? 5.0f : battery_saver_ ? still_time_ : now_, whole(page_.value * 90), whole(-scroll_[0].offset * 0.12f)};
     const float key = picture ? 0 : s.shift * 7 + s.rise + s.hour * 1000 + static_cast<float>(d.wallpaper);
     const bool sized = wallpaper_.width() == w && wallpaper_.height() == h;
     if (sized && key == wallpaper_key_ && (picture || still || now_ - wallpaper_time_ < 1.0f / 20 * 0.98f) && scene_fade_ >= 1) return;
