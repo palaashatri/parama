@@ -300,9 +300,13 @@ void Canvas::project(const Surface& source, const Quad& corners, float opacity, 
             const std::uint32_t* r0 = source.row(iy);
             const std::uint32_t* r1 = source.row(std::min(iy + 1, my));
             const int jx = std::min(ix + 1, mx);
-            const std::uint32_t t = scale_pixel(r0[ix], 256 - fx) + scale_pixel(r0[jx], fx);
-            const std::uint32_t s = scale_pixel(r1[ix], 256 - fx) + scale_pixel(r1[jx], fx);
-            std::uint32_t p = scale_pixel(t, 256 - fy) + scale_pixel(s, fy);
+            std::uint32_t p = r0[ix];
+            // Most of a tile is one flat colour, with nothing to mix.
+            if (((p ^ r0[jx]) | (p ^ r1[ix]) | (p ^ r1[jx])) != 0) {
+                const std::uint32_t t = scale_pixel(p, 256 - fx) + scale_pixel(r0[jx], fx);
+                const std::uint32_t s = scale_pixel(r1[ix], 256 - fx) + scale_pixel(r1[jx], fx);
+                p = scale_pixel(t, 256 - fy) + scale_pixel(s, fy);
+            }
             if (dim < 256) p = (p & 0xff000000u) | (scale_pixel(p, dim) & 0x00ffffffu);
             if (edge < 1) p = scale_pixel(p, static_cast<std::uint32_t>(edge * 256));
             if (fade < 256) p = scale_pixel(p, fade);

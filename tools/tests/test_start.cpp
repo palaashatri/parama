@@ -491,6 +491,50 @@ void test_tile_looks(ui::Font& f) {
     p.shell.set_accent(ui::rgb(0x117744));
     CHECK(corner("Phone", 4) == 0xff117744u);
 }
+// How many frames after a touch are neither what was there nor what comes: the
+// travel between the two.
+int frames_between(Phone& p, Vec2 at_point) {
+    const ui::Surface before = p.shot();
+    p.shell.pointer_down(at_point);
+    p.shell.advance(kFrame);
+    p.shell.pointer_up();
+    std::vector<ui::Surface> frames;
+    for (int i = 0; i < 45; ++i) { p.shell.advance(kFrame); frames.push_back(p.shot()); }
+    p.wait(1.5f);
+    const ui::Surface after = p.shot();
+    int count = 0;
+    for (const ui::Surface& s : frames) count += differences(s, before) > 2000 && differences(s, after) > 2000;
+    return count;
+}
+void test_app_motion(ui::Font& f) {
+    Phone p(f);
+    p.unlock(); p.wait(1);
+    const Rect tile = p.find("Notes");
+    CHECK(frames_between(p, tile.centre()) >= 6 && p.shell.view() == View::app); // it grows from its tile
+    CHECK(frames_between(p, p.find("Back").centre()) >= 6 && p.shell.view() == View::start); // and goes back
+    Phone still(f);
+    still.shell.set_reduce_motion(true);
+    still.unlock(); still.wait(1);
+    CHECK(frames_between(still, tile.centre()) == 0 && still.shell.view() == View::app);
+}
+void test_tilt(ui::Font& f) {
+    for (const bool reduced : {false, true}) {
+        Phone p(f);
+        p.shell.set_reduce_motion(reduced);
+        p.unlock(); p.wait(1.5f);
+        const Rect r = p.find("Notes");
+        const ui::Surface rest = p.shot();
+        p.shell.pointer_down({r.x + 6, r.y + 6}); // near a corner
+        p.shell.advance(kFrame);
+        const ui::Surface first = p.shot();
+        for (int i = 0; i < 12; ++i) p.shell.advance(kFrame);
+        const ui::Surface held = p.shot();
+        p.shell.pointer_cancel();
+        CHECK(differences(rest, held, r) > 500); // it leans
+        // ... on the way there frame by frame, or at once under reduce motion.
+        CHECK(reduced ? differences(first, held, r) == 0 : differences(first, held, r) > 200);
+    }
+}
 void test_tile_stays_inside(ui::Font& f) {
     Phone p(f);
     p.shell.set_reduce_motion(true);
@@ -794,6 +838,8 @@ int main(int argc, char** argv) {
     test_tiles_take_turns(*font);
     test_tile_looks(*font);
     test_tile_stays_inside(*font);
+    test_app_motion(*font);
+    test_tilt(*font);
     test_wallpaper(*font);
     test_monkey(*font, argc > 2 ? std::atoi(argv[2]) : 4000);
     if (failures == 0) std::printf("PASS  Start screen\n");
