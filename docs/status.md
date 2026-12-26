@@ -17,11 +17,11 @@ implemented and host checks pass but hardware acceptance has not been executed;
 | M4 capabilities and IPC | PLAN | interface proposals only | security test matrix, transfer/revoke semantics |
 | M5 ELF user loader and runtime | PLAN | none | independent ELF launched in ring 3 |
 | M6 user-space device services | PLAN | none | framebuffer/input driver task isolation |
-| M7 compositor and Start screen | PLAN | none | `init` supervision, two isolated apps, touch and pointer input |
+| M7 compositor and Start screen | CODE | The toolkit, the phone shell and six apps run in a window on a PC only: see [The interface on a PC](#the-interface-on-a-pc) | the compositor, `init` supervision, two isolated apps, touch and pointer input, all on PARAMA |
 | M8 asset store | PLAN | none | read-only CONTENT service from application |
 | M9 isolated Doom (optional) | PLAN | none | gameplay with input, WAD, frame changes |
 | M10 crash/recovery | PLAN | none | fault containment and automated recovery |
-| M11 desktop mode | PLAN | none | the same running apps in windows |
+| M11 desktop mode | CODE | The desktop shell shows the same running apps in windows, on a PC only (`desktop-test`) | a compositor and a monitor on PARAMA |
 | M12 storage, network, basic apps | PLAN | none | six working apps, data survives a power cut |
 | M13 Linux layer | PLAN | none | one unmodified Linux command-line program |
 | M14 first phone | PLAN | none | boot, screen and touch on an iPhone 7 |
@@ -34,6 +34,113 @@ implemented and host checks pass but hardware acceptance has not been executed;
 painting directly from kernel is not a user-space graphics driver; running Doom
 linked into the kernel is not a successful Doom user-process milestone. Logs alone
 never prove graphics, user input, security isolation, or crash recovery.
+
+## The interface on a PC
+
+Recorded 2026-12-24 on a cloud x86-64 server (Ubuntu 24.04, Clang 18.1.3).
+`bash tools/scripts/test_ui.sh` passes under AddressSanitizer and
+UndefinedBehaviorSanitizer, including random grid changes and random touches on
+both shells. CI runs it on x86-64 and ARM64. Nothing here runs on PARAMA itself,
+and nothing has run on a phone or a touchscreen.
+
+The screens follow the owner's design canvas: 13 phone screens at 390x844 and two
+desktop screens at 1440x900. `parama-preview --boards` renders all 15, and they
+were compared with the canvas by eye. Where they differ on purpose: the app list
+and Start menu also list Browser, Music and Videos; the app list has a control to sort by name,
+recent use or most used; the quick panel opens from the status bar and the open
+apps from holding Back or a swipe; Settings can put the three buttons away; the desktop's Notes window has a "New note" button; and
+`Tickets.pdf`, which one canvas screen shows and another does not, is left out.
+
+| Item ([interface.md](interface.md)) | Proof |
+|---|---|
+| Tiles: four sizes, two faces taking turns, never all at once | `test_tiles_take_turns`, `test_design_layout` |
+| Tile look says normal, new or stopped, not by colour alone | `test_tile_looks`, `test_stopped` |
+| Tiles are bounded data and cannot draw outside their tile | `test_hostile_tile`, `test_tile_stays_inside` |
+| Hold to edit, move, resize, unpin; no overlap, none lost | `test_edit`, `test_grid`, `test_monkey` |
+| App list: letter headings, jump, type to search, hold to pin | `test_list`, `test_edit`, `test_drawer_order`, `test_search_ranking` |
+| Sorting by name, recent use or most used; search finds settings and files | `test_drawer_order`, `test_search_everywhere` |
+| Motion follows the finger, can be interrupted, and runs by the clock | `test_finger_tracking`, `test_interrupt`, `test_clock_not_frames` |
+| Apps open from their tile; tiles tilt; the list slides | `test_app_motion`, `test_tilt`, `test_drawer_motion` |
+| Reduce motion | `test_reduce_motion`, desktop `test_motion` |
+| Back, Start and open apps by button and by swipe | `test_gestures`, `test_switcher` |
+| Power and volume buttons (keys on a PC) | `test_side_buttons` |
+| Four live wallpapers: time of day, shift, low frame rate, stop when hidden | `test_wallpaper`, `test_rest` |
+| Lock screen, quick panel, open apps | `test_lock_screen`, `test_panel`, `test_switcher` |
+| Desktop: windows, taskbar, Start menu, search | desktop `test_board`, `test_windows`, `test_menu` |
+| One app, one process: switching shells never restarts it | desktop `test_one_instance`, `test_restart_shell`, `test_back_to_phone` |
+| Keyboard, pointer, larger text, names for screen readers | `test_keyboard_focus`, `test_text_size`, desktop `test_keys`, `test_text_size` |
+| Phone and Messages over a line the machine hands in; names only with contacts access | `comms-test`, `test_new_apps` |
+| Calendar: months, events, today | `organiser-test` |
+| Camera holds access only while allowed; a picture arrives in Photos | `organiser-test`, `test_new_apps` |
+| Music plays WAV, goes on with the screen off, stops when closed or removed | `media-test`, `test_new_apps`, desktop `test_sound` |
+| Videos plays uncompressed Y4M and pauses when not seen | `media-test`, `test_new_apps` |
+| WAV and Y4M readers refuse damaged and oversized files | `media-test`, under the sanitizers |
+
+What is not real:
+
+- Tiles, messages, events, files, notes and photos are sample data. Nothing is
+  stored: everything is lost when the program ends.
+- **PARAMA cannot be anyone's only phone, and nothing here can make an emergency
+  call.** There is no modem. Phone and Messages talk to a practice line that
+  answers its own calls and replies to its own texts, and the screens say so.
+- There is no camera. The Camera app sees a drawn test picture and says so.
+- Sound comes out of the PC, through SDL. Music reads 16-bit WAV only and Videos
+  reads YUV4MPEG2 only, without sound: there is no MP3, AAC or video codec.
+- Wi-Fi, Bluetooth, flight mode, brightness and ringer volume change only what
+  the interface shows. No radio or screen is driven. Nothing rings aloud.
+- Android apps are only a label. There is no browser: the engine is still to be
+  chosen ([milestones.md](milestones.md), M15).
+- Text is not kerned or shaped (no HarfBuzz yet), so Hindi and similar scripts
+  would not read correctly. No screen reader exists to read the names.
+- Stopping the live wallpaper when the screen is off or in battery saver has code
+  but no phone to show it saves power.
+
+### Frame cost
+
+Time to draw one frame, single-threaded, no graphics driver, lowest and highest
+average of three runs of `start-test FONT --measure` on an idle machine, hardened
+Release build.
+
+| Scene | 390x844 | 780x1688 |
+|---|---|---|
+| Resting, still picture | 0.8 ms | 3.4 to 3.7 ms |
+| Resting, live wallpaper | 1.3 to 2.2 ms | 5.6 to 7.8 ms |
+| Scrolling | 1.5 to 1.7 ms | 9.0 to 9.4 ms |
+| Opening an app | 1.8 to 1.9 ms | 7.2 to 8.3 ms |
+| Camera viewfinder | 1.4 to 2.1 ms | 3.6 to 5.8 ms |
+| Video playing | 0.7 to 0.8 ms | 2.3 to 4.3 ms |
+| Music playing | 0.4 to 0.5 ms | 1.2 to 2.7 ms |
+| A conversation | 0.2 ms | 0.6 to 1.3 ms |
+
+The budgets are 2.5 ms and 12 ms. These are not phone figures, and they move with
+the machine. The first four rows are from before the apps below them existed.
+Measured again with those apps in, the same server gave medians of five runs from
+0.9 to 2.4 ms and 4 to 12 ms for those four, with single runs up to 3.1 and 16 ms.
+The build from before the apps, run turn about with it, spread as widely.
+
+## Security on the PC build
+
+What [security.md](security.md) asks for, as far as the interface on a PC can show
+it. None of this protects one app from another: all apps and both shells are one
+process.
+
+| Rule | State | Proof or reason |
+|---|---|---|
+| Apps start with no access; a change takes effect at once | CODE, as a model | `policy-test`; the app access screens |
+| A picker grants only the chosen photos | CODE, as a model | `policy-test`; no real picker service |
+| The permissions page shows the last use | CODE | `policy-test` records it, `apps-test` sees the page change; uses are sample data |
+| PIN pad in random order; wrong guesses are delayed | CODE | `policy-test`, `test_pin`. The delay is forgotten on restart: it needs stored state and a secure clock |
+| A locked phone shows nothing on either screen | CODE | `test_lock_and_apps`, desktop `test_locked` |
+| Warnings stop the build | CODE | `check_hardening.py` compiles a warning and expects failure |
+| Stack protector, fortified copies, checked containers | CODE | `hardening-test` overflows each and expects the program to be killed |
+| No executable heap or stack, no writable code | CODE | `hardening-test` tries all three; `check_hardening.py` reads the programs |
+| Kernel W^X | CODE | `check_elf.py` rejects a writable and executable segment. The page tables are still Limine's |
+| Kernel stack protector | PLAN | needs a per-CPU canary (M3) |
+| Apps isolated from each other | PLAN | needs address spaces and capabilities (M3 to M5) |
+| Clipboard only on paste | PLAN | there is no clipboard |
+| Apps cannot draw over others or copy system prompts | PLAN | needs the compositor (M7) |
+| Encrypted storage, restart when locked for long, USB off when locked | PLAN | needs storage, `init` and a USB driver |
+| Verified boot, signed updates | PLAN | needs a phone that accepts our key |
 
 ## What M1 currently does
 
@@ -75,10 +182,8 @@ the title clipped at the right edge. Both are fixed, with unit tests.
 ## Next
 
 1. Run the VirtualBox boot check on Windows ([building.md](building.md)).
-2. Build the toolkit and the Start screen as a program that runs in a window on a PC
-   ([interface.md](interface.md)). It does not depend on the kernel yet.
-3. M2 on both CPUs: extend `arch.h` for paging and traps first, then frame
+2. M2 on both CPUs: extend `arch.h` for paging and traps first, then frame
    allocation and reclaim, page tables, and fault reporting on x86-64.
 
-The compositor and apps on PARAMA itself wait until isolated programs and messages
+The interface already runs on a PC ([interface.md](interface.md)). The compositor and apps on PARAMA itself wait until isolated programs and messages
 (M3 to M5) are real.
