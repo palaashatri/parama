@@ -85,16 +85,9 @@ cp -- "$ISO" "$QA/tested.iso"
 SOURCE_ISO="$ISO"
 ISO="$QA/tested.iso"
 KERNEL="$QA/kernel.elf"
-if xorriso -osirrox on -indev "$ISO" -extract /boot/kernel.elf "$KERNEL" >/dev/null 2>&1 && [[ -s "$KERNEL" ]]; then
-    kernel_sha="$(sha256sum "$KERNEL" | cut -d' ' -f1)"
-    kernel_note="$kernel_sha (taken from the ISO)"
-elif [[ "$ARCH" == x86_64 && ${#RESOLUTIONS[@]} -eq 0 ]]; then
-    # Booted as supplied, the ISO may keep its kernel wherever its boot entry says.
-    kernel_note='not recorded: no /boot/kernel.elf in the ISO'
-else
-    # Resolution variants and the ARM64 fault image are checked against that file.
-    echo "[QEMU][ERROR] No /boot/kernel.elf in $SOURCE_ISO" >&2; exit 2
-fi
+xorriso -osirrox on -indev "$ISO" -extract /boot/kernel.elf "$KERNEL" >/dev/null 2>&1 && [[ -s "$KERNEL" ]] || {
+    echo "[QEMU][ERROR] No /boot/kernel.elf in $SOURCE_ISO" >&2; exit 2; }
+kernel_sha="$(sha256sum "$KERNEL" | cut -d' ' -f1)"
 
 # Configuration list: "label|iso|expected-resolution|extra checks"
 # The default CPU lacks the newer protections; QEMU's "max" one has them all.
@@ -145,7 +138,7 @@ trap - EXIT # from here on there are logs worth keeping
 
 {
     echo "PARAMA QEMU boot QA, $ARCH ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
-    echo "kernel sha256: $kernel_note"
+    echo "kernel sha256: $kernel_sha (taken from the ISO)"
     echo "iso sha256:    $(sha256sum "$ISO" | cut -d' ' -f1)"
     echo "fault iso:     $fault_sha (built with /boot/kernel.elf; boot entry not checked)"
     echo "firmware:      $firmware"

@@ -105,11 +105,9 @@ SHIM
         [[ $(reports) -eq $n ]] || fault "run $n did not add one report"
     done
 
-    # Booting an ISO as it is does not depend on where its kernel lives.
+    # The fault image is paired with the ISO's kernel, so even a default run needs it.
     iso "$copy/elsewhere.iso" /other
-    leftovers
-    qa "$copy/elsewhere.iso" || fault 'an ISO with its kernel elsewhere was not booted as supplied'
-    grep -qs 'kernel sha256: not recorded' "$copy"/build/qa/qemu/*/summary.txt || fault 'the report does not say the kernel is unrecorded'
+    refused x86_64 'No /boot/kernel.elf' "$copy/elsewhere.iso"
 
     # An ISO kept among the reports is just an ISO.
     leftovers
@@ -132,6 +130,6 @@ fi
 if [[ $checked -eq 0 ]]; then
     echo '[QA-REPORT][SKIP] no QEMU or firmware for either CPU; nothing was checked'
 elif [[ $failed -eq 0 ]]; then
-    echo "[QA-REPORT][PASS] a boot run leaves everything that was there as it was ($checked CPUs)"
+    echo "[QA-REPORT][PASS] a boot run leaves everything that was there as it was ($checked refusals checked)"
 fi
 exit $failed
