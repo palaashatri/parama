@@ -26,9 +26,7 @@ bash tools/tests/test_qa_keeps_report.sh
     -Ikernel/arch/arm64 tools/tests/test_pl011.c kernel/arch/arm64/pl011.c \
     -o build/tests/test_pl011
 ./build/tests/test_pl011
-# Shared kernel code must stay free of CPU-specific code (AGENTS.md 5.3).
-# This catches assembly files, inline assembly in any spelling, and the PC serial
-# port numbers; it cannot recognise every device address.
+# Shared kernel code must stay free of CPU-specific code (docs/hardware.md).
 python3 tools/tests/check_shared.py kernel
 checked=0
 for pair in "build/kernel.elf x86_64" "build/arm64/kernel.elf arm64" "build/arm64-fault/kernel.elf arm64"; do

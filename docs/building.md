@@ -1,0 +1,134 @@
+# Building and testing
+
+How to build, run and test PARAMA on Windows and Linux.
+
+## Build on Windows (VirtualBox + WSL2)
+
+Recommended: Windows 11, PowerShell 7+, Ubuntu under WSL2, VirtualBox 7.2.
+VirtualBox runs as a native **Windows** application. WSL only runs the Linux
+cross-compilation and ISO packaging tools. Avoid mounting the ISO through WSL
+VirtualBox; use the Windows `VBoxManage.exe` wrapper.
+
+In Ubuntu/WSL2, install dependencies (a supported LLVM Clang/LLD toolchain,
+CMake >=3.28, Ninja, curl, tar, xorriso, GCC/make, Python 3 with markdown-it for the documentation check):
+
+```bash
+sudo apt-get update
+sudo apt-get install -y clang lld libclang-rt-dev cmake ninja-build curl xorriso \
+  build-essential python3 python3-markdown-it
+```
+
+At the repository root in **Windows PowerShell 7**:
+
+```powershell
+pwsh -File tools/scripts/build.ps1 -Distro Ubuntu
+pwsh -File tools/scripts/run_qa.ps1 -TargetMilestone BOOT
+```
+
+If your WSL distribution is named `Ubuntu-24.04`, use `-Distro Ubuntu-24.04`.
+If **Docker Desktop** is installed but no Ubuntu WSL distribution is available,
+use this alternative build command instead (then run the same VM QA command):
+
+```powershell
+pwsh -File tools/scripts/build-docker.ps1
+```
+
+The build command compiles `build/kernel.elf`, downloads **Limine v12.9.3**
+from the official release and verifies its SHA-256 before using it, then creates
+`build/parama.iso` (hybrid BIOS/UEFI, tested workflow targets UEFI). Internet is
+necessary the first time unless the exact release archive is already cached.
+
+The QA command creates or reuses only a VM named `PARAMA-QA` with a special
+ownership marker. An existing unmarked VM with that name is **never modified**.
+It stores the serial log and a screenshot in `build/` and powers the VM down.
+It validates the serial boot and frame smoke test plus PNG capture; visual
+inspection is still necessary, and **no user-level graphics/input is claimed**.
+
+## Build and test on Linux or inside WSL
+
+```bash
+bash tools/scripts/build.sh            # x86-64: build/kernel.elf, build/parama.iso
+bash tools/scripts/build.sh arm64      # ARM64: build/arm64/, plus a kernel that crashes on purpose
+bash tools/scripts/check.sh            # unit tests and checks on whatever was built
+```
+
+The documentation has its own check, which CI runs as a separate job. A broken link
+there holds back neither the kernel checks nor a nightly ISO.
+
+```bash
+bash tools/scripts/check_repo.sh       # links, anchors, index; needs python3-markdown-it
+```
+
+Boot tests need QEMU and its firmware: `qemu-system-x86 ovmf` for x86-64,
+`qemu-system-arm qemu-efi-aarch64` for ARM64.
+
+```bash
+bash tools/scripts/run_qemu_qa.sh                       # one boot, default screen mode
+bash tools/scripts/run_qemu_qa.sh --runs 10 \
+  --resolution 800x600 --resolution 640x480             # the full x86-64 gate
+bash tools/scripts/run_qemu_qa.sh --arch arm64 --runs 10 \
+  --resolution 800x600 --resolution 640x480             # the full ARM64 gate
+```
+
+Each boot is a fresh QEMU process. It must show the serial markers in order with no
+fatal error (the ARM64 fault-test boot below instead reports the one it causes), report
+the screen mode that was asked for (Limine silently falls back when a mode is
+unavailable, so a mismatch fails), and match a host render of the same display code
+pixel for pixel. The ARM64 gate also starts at EL2, and checks that a deliberate bad
+read is caught and described. Logs, screenshots and a summary are kept under `build/qa/`.
+The firmware offers no mode below 640x480, so `320x200` is covered only by a unit test.
+
+CI runs both gates on every pull request with three boots per mode, and ten on `main`.
+
+In one checkout, one build runs at a time and a boot run waits for a build to finish, so
+it never tests files from two builds. The boots themselves do not hold up a build.
+Every boot run writes to a new folder, `build/qa/qemu/<UTC time>.<random>/`
+(`qemu-arm64/` for ARM64), and moves or removes nothing already there, so clear old runs
+by hand. A refused run leaves no folder; one that stops after it starts booting keeps its
+logs, with no complete `summary.txt`. An ISO given by hand must be built from the same
+revision as the scripts; check an older one with its own revision's scripts
+(`git worktree add <folder> <revision>`).
+
+## Windows and virtual machine rules
+
+- Windows host controls **native** VirtualBox via `VBoxManage.exe`.
+- WSL2/Ubuntu or the provided Docker Desktop toolchain performs compilation
+  and ISO generation via CMake/Ninja/Clang/LLD and xorriso. Don't attempt to run a Linux VBox binary inside WSL to
+  control the host hypervisor. Keep filesystem writes limited to the repo's
+  `build/` and the dedicated PARAMA-QA VM configuration.
+- The ISO tool pins and checksums the upstream Limine binary asset and does
+  not require writing bootloader assembly or building Limine from unknown HEAD. Docker base image/package
+  versions are not yet digest/apt-pinned, so strict cross-host toolchain
+  reproducibility is a later gate.
+- CI Linux QEMU/OVMF supplements but does not replace native VirtualBox tests.
+- Never delete, alter or take over a preexisting unmarked VirtualBox machine;
+  never install a boot sector on a physical host disk or change host firmware.
+- Preserve `build/com1.log`, `build/qa_screen.png`, core/trap diagnostics and
+  a failed-run reproduction command. Keep serial messages deterministic.
+
+## Compiler and ABI rules
+
+Kernel: `-std=c2x -ffreestanding -fno-pic -fno-pie -fno-stack-protector
+-Wall -Wextra -Werror`, plus `-mcmodel=kernel -mno-red-zone -mno-mmx -mno-sse
+-mno-sse2 -mno-80387` on x86-64 and `-mgeneral-regs-only -mstrict-align` on ARM64; preserve symbols and avoid linking host CRT/libc.
+The linker script uses a higher-half ELF with separate R/W, R/X, R segments.
+No hosted malloc, printf, exceptions, TLS or hidden GNU extensions in the kernel.
+
+User-space services, **when implemented**, use C++23 freestanding compilation:
+`-std=c++23 -ffreestanding -fno-exceptions -fno-rtti`, with explicit runtime
+support. Pointer ownership should use RAII wrappers; kernel must remain
+cautious with compiler-emitted runtime helpers.
+
+Use ASCII filesystem paths (e.g., `memory`, `compositor`, `parama.iso`) and
+name each part after what it does ([architecture.md](architecture.md)). This avoids Windows shell/path
+portability failures, and nobody needs a glossary to read a boot log.
+
+## Nightly ISO
+
+Each push to `main` (and a daily schedule) builds the ISO, boots it under QEMU/OVMF, and publishes it to the [`nightly` pre-release](https://github.com/palaashatri/parama/releases/tag/nightly) with checksums. It shows the kernel boot diagnostic; there is no interface yet. Only x86-64 is published.
+
+```bash
+qemu-system-x86_64 -machine q35 -m 512M \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+  -cdrom parama-nightly-<sha>.iso -serial stdio
+```

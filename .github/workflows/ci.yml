@@ -69,3 +69,16 @@ jobs:
             build/qa/qemu-arm64*/**/summary.txt
             build/arm64/kernel.elf
           if-no-files-found: warn
+
+  # A job of its own: nothing here can cost the kernel jobs their evidence.
+  repository-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Markdown parser
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 python3-markdown-it
+      - name: Check the documentation
+        run: bash tools/scripts/check_repo.sh
