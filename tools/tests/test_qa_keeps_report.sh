@@ -35,11 +35,7 @@ refused() { # <cpu> <report folder> <expected refusal>
 }
 # A run that stops early leaves its logs beside the report: every workflow that
 # uploads reports must pick those up too.
-if narrow="$(grep -HnE '^ +build/qa/qemu(-arm64)?/' "$ROOT"/.github/workflows/*.yml)"; then
-    echo '[QA-REPORT][FAIL] these uploads miss the logs of an unfinished run:' >&2
-    echo "$narrow" >&2
-    exit 1
-fi
+python3 "$ROOT/tools/tests/check_uploads.py" "$ROOT"/.github/workflows/*.yml
 command -v xorriso >/dev/null || { echo '[QA-REPORT][SKIP] no xorriso'; exit 0; }
 # ARM64: an ordinary ISO whose pair record a stopped rebuild has removed.
 iso "$copy/build/arm64/parama.iso" /boot/kernel.elf
@@ -78,14 +74,21 @@ SHIM
     iso "$copy/build/parama.iso" /boot/kernel.elf
     qa() { PATH="$copy/bin:$PATH" bash "$copy/tools/scripts/run_qemu_qa.sh" "$@" >"$copy/qa.log" 2>&1; }
     last_report() { rm -rf -- "$copy/build/qa"; mkdir -p "$copy/build/qa/qemu"; echo 'the last run' > "$copy/build/qa/qemu/summary.txt"; }
-    kept() { grep -qsx 'the last run' "$copy"/build/qa/qemu{,.old}/summary.txt; }
+    kept() { grep -qsx 'the last run' "$copy"/build/qa/qemu/summary.txt "$copy"/build/qa/qemu.old.*/report/summary.txt; }
     fault() { echo "[QA-REPORT][FAIL] $1" >&2; tail -3 "$copy/qa.log" >&2; failed=1; }
 
     # A run that gets to the end replaces the report and keeps no spare.
     last_report
     qa || fault 'a run with passing boots failed'
     grep -qs '1/1 boots passed' "$copy/build/qa/qemu/summary.txt" || fault 'a finished run did not publish its report'
-    [[ ! -e "$copy/build/qa/qemu.old" ]] || fault 'a finished run left the old report behind'
+    ! compgen -G "$copy/build/qa/qemu.old*" >/dev/null || fault 'a finished run left the old report behind'
+
+    # A folder the run did not make is not its to remove, whatever its name.
+    last_report
+    mkdir -p "$copy/build/qa/qemu.old"
+    echo 'mine' > "$copy/build/qa/qemu.old/archive"
+    qa || fault 'a run beside a folder named qemu.old failed'
+    [[ "$(cat "$copy/build/qa/qemu.old/archive" 2>/dev/null)" == 'mine' ]] || fault 'a run removed a file it did not make'
 
     # A run killed while booting keeps the last report, and so do runs after it
     # that fail to put their own in place.
@@ -107,7 +110,7 @@ SHIM
     done
 
     # An ISO the caller keeps where reports go is refused, never swept away.
-    for where in qemu qemu.old; do
+    for where in qemu; do
         last_report
         mine="$copy/build/qa/$where/mine.iso"
         iso "$mine" /boot/kernel.elf
@@ -121,6 +124,17 @@ SHIM
         status=0
         qa "$copy/build/qa/$where/link.iso" || status=$?
         [[ -L "$copy/build/qa/$where/link.iso" && $status -eq 2 ]] || fault "a link inside $where was not refused (exit $status)"
+        # A path that only passes through the report folder breaks with it too,
+        # whether it is given directly or by a link from elsewhere.
+        last_report
+        ln -sfn "$copy/build" "$copy/build/qa/$where/elsewhere"
+        ln -sfn "$copy/build/qa/$where/elsewhere/parama.iso" "$copy/build/through.iso"
+        for given in "$copy/build/qa/$where/elsewhere/parama.iso" "$copy/build/through.iso"; do
+            status=0
+            qa "$given" || status=$?
+            [[ -L "$copy/build/qa/$where/elsewhere" && $status -eq 2 ]] \
+                || fault "a path through $where was not refused (exit $status)"
+        done
     done
 fi
 if [[ $checked -eq 0 ]]; then
