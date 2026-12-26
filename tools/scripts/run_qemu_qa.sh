@@ -18,9 +18,10 @@
 # build/qa/qemu/summary.txt (build/qa/qemu-arm64/ for arm64). That report is
 # replaced only by a run that reaches its end. A run that stops earlier leaves it
 # in place, except between the two moves that publish the new one, when the old
-# one is in qemu.old (qemu-arm64.old). Such a run keeps its own logs in
-# qemu.next.*/ (qemu-arm64.next.*/). An ISO kept inside the report folders is
-# refused, since they are removed.
+# one is in qemu.old.*/report (qemu-arm64.old.*/report). Such a run keeps its own
+# logs in qemu.next.*/ (qemu-arm64.next.*/). An ISO found through the report
+# folder is refused, since that folder is replaced. An ISO given by hand must be
+# built from this checkout's revision: older kernels lack what is looked for.
 # build/qemu-com1.log is the last x86_64 log (CI artifact).
 # One run per CPU at a time in a checkout; a second one is refused. A run waits for
 # a build in progress, and builds wait while it takes its copies.
@@ -35,7 +36,7 @@ while [[ $# -gt 0 ]]; do
         --arch) ARCH="${2:?--arch needs a value}"; shift 2 ;;
         --runs) RUNS="${2:?--runs needs a value}"; shift 2 ;;
         --resolution) RESOLUTIONS+=("${2:?--resolution needs a value}"); shift 2 ;;
-        -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,27p' "${BASH_SOURCE[0]}"; exit 0 ;;
         -*) echo "[QEMU][ERROR] Unknown option: $1" >&2; exit 2 ;;
         *) ISO="$1"; shift ;;
     esac
@@ -66,15 +67,28 @@ for path in "${FIRMWARES[@]}"; do
 done
 [[ -n "$firmware" ]] || { echo '[QEMU][ERROR] No UEFI firmware found for this CPU' >&2; exit 2; }
 
-# The report folders are replaced at the end, so nothing given to this run may be
-# inside them, neither the file nor the name it was given by.
-for kept in "$QA" "$QA.old"; do
-    inside="$(realpath -m -- "$kept")"
-    for at in "$(realpath -- "$ISO")" "$(realpath -- "$(dirname -- "$ISO")")"; do
-        [[ "$at/" != "$inside"/* ]] || {
-            echo "[QEMU][ERROR] $ISO is inside $kept, which a run replaces; copy it elsewhere first" >&2; exit 2; }
+# The report folder is replaced at the end, so finding the ISO must not lead
+# through it, by name or by any link on the way.
+inside="$(realpath -m -- "$QA")"
+through_report() { # <path> [links followed]
+    local at="$1" parent to
+    [[ $at == /* ]] || at="$PWD/$at"
+    while [[ $at != / ]]; do
+        parent="$(realpath -m -- "$(dirname -- "$at")")"
+        [[ "$parent/$(basename -- "$at")/" != "$inside"/* ]] || return 0
+        if [[ -L $at && ${2:-0} -lt 40 ]]; then
+            to="$(readlink -- "$at")"
+            [[ $to == /* ]] || to="$parent/$to"
+            ! through_report "$to" $((${2:-0} + 1)) || return 0
+        fi
+        at="$(dirname -- "$at")"
     done
-done
+    return 1
+}
+if through_report "$ISO"; then
+    echo "[QEMU][ERROR] $ISO leads into $QA, which a run replaces; copy it elsewhere first" >&2
+    exit 2
+fi
 
 # The report under $QA belongs to one run at a time, so hold a lock on it. The
 # lock sits beside $QA because $QA is replaced at the end.
@@ -185,15 +199,15 @@ for config in "${CONFIGS[@]}"; do
 done
 [[ "$ARCH" == x86_64 && -n "$last_log" && -f "$last_log" ]] && cp "$last_log" "$ROOT/build/qemu-com1.log"
 
-# The new report is complete: put it in place. $REPORT only ever holds a complete
-# one, so the spare is safe to remove when it exists; when it does not, the spare
-# may be the only report and stays until this one is in place.
+# The new report is complete: put it in place. The old one waits in a folder made
+# here, so nothing this run did not make is ever removed.
+spare=""
 if [[ -e "$REPORT" ]]; then
-    rm -rf -- "$REPORT.old"
-    mv -- "$REPORT" "$REPORT.old"
+    spare="$(mktemp -d "$REPORT.old.XXXXXX")"
+    mv -- "$REPORT" "$spare/report"
 fi
 mv -- "$QA" "$REPORT"
-rm -rf -- "$REPORT.old"
+[[ -z "$spare" ]] || rm -rf -- "$spare"
 QA="$REPORT"
 if [[ $failures -ne 0 ]]; then
     echo "[QEMU][FAIL] $failures boot(s) failed; evidence in $QA" >&2
