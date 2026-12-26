@@ -35,10 +35,22 @@ def links(path):
 
 
 def resolve(page, name):
-    """A leading slash means the top of the repository, not of this machine."""
+    """Where a link leads; a leading slash means the top of the repository. None if the
+    way there leaves the checkout or passes a symbolic link: the answer would then
+    depend on the machine."""
     if not name:
         return page
-    return (ROOT / name.lstrip('/') if name.startswith('/') else page.parent / name).resolve()
+    way = [] if name.startswith('/') else list(page.parent.relative_to(ROOT).parts)
+    for part in Path(name.lstrip('/')).parts:
+        if part == '..':
+            if not way:
+                return None
+            way.pop()
+        else:
+            way.append(part)
+            if ROOT.joinpath(*way).is_symlink():
+                return None
+    return ROOT.joinpath(*way)
 
 
 def external(target):
@@ -64,8 +76,8 @@ def anchors(path):
 
 # Before any page is read: a page that is a link to elsewhere is not ours to read.
 for page in PAGES:
-    if not page.resolve().is_relative_to(ROOT):
-        sys.exit(f'[DOCS][FAIL] {page.relative_to(ROOT)} points out of the repository')
+    if page.resolve() != page:
+        sys.exit(f'[DOCS][FAIL] {page.relative_to(ROOT)} is reached through a symbolic link')
 
 for page in PAGES:
     for target in links(page)[0]:
@@ -74,8 +86,8 @@ for page in PAGES:
         name, anchor = (unquote(part) for part in target.partition('#')[::2])
         linked = resolve(page, name)
         # Only the checkout decides the result, not what else this machine holds.
-        if not linked.is_relative_to(ROOT):
-            problems.append(f'{page.relative_to(ROOT)}: link leaves the repository: {target}')
+        if linked is None:
+            problems.append(f'{page.relative_to(ROOT)}: link leaves the repository or passes a symlink: {target}')
         elif not linked.exists():
             problems.append(f'{page.relative_to(ROOT)}: broken link {target}')
         elif anchor and anchor not in anchors(linked):
@@ -84,7 +96,7 @@ for page in PAGES:
 index = ROOT / 'docs/README.md'
 listed = {resolve(index, unquote(t.partition('#')[0])) for t in links(index)[1] if not external(t)}
 for page in (ROOT / 'docs').glob('*.md'):
-    if page.name != 'README.md' and page.resolve() not in listed:
+    if page.name != 'README.md' and page not in listed:
         problems.append(f'docs/README.md does not list {page.name}')
 length = len((ROOT / 'AGENTS.md').read_text(encoding='utf-8').splitlines())
 if length > 200:
