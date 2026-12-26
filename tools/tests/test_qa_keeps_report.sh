@@ -73,7 +73,8 @@ SHIM
     chmod +x "$copy/bin/python3" "$copy/failing-mv/mv"
     iso "$copy/build/parama.iso" /boot/kernel.elf
     qa() { PATH="$copy/bin:$PATH" bash "$copy/tools/scripts/run_qemu_qa.sh" "$@" >"$copy/qa.log" 2>&1; }
-    last_report() { rm -rf -- "$copy/build/qa"; mkdir -p "$copy/build/qa/qemu"; echo 'the last run' > "$copy/build/qa/qemu/summary.txt"; }
+    last_report() { rm -rf -- "$copy/build/qa"; mkdir -p "$copy/build/qa/qemu"; echo 'the last run' > "$copy/build/qa/qemu/summary.txt"
+        printf './report-files.txt\n./summary.txt\n' > "$copy/build/qa/qemu/report-files.txt"; }
     kept() { grep -qsx 'the last run' "$copy"/build/qa/qemu/summary.txt "$copy"/build/qa/qemu.old.*/report/summary.txt; }
     fault() { echo "[QA-REPORT][FAIL] $1" >&2; tail -3 "$copy/qa.log" >&2; failed=1; }
 
@@ -82,6 +83,25 @@ SHIM
     qa || fault 'a run with passing boots failed'
     grep -qs '1/1 boots passed' "$copy/build/qa/qemu/summary.txt" || fault 'a finished run did not publish its report'
     ! compgen -G "$copy/build/qa/qemu.old*" >/dev/null || fault 'a finished run left the old report behind'
+
+    # Neither is a report folder that holds anything a run did not write: one that
+    # was never a report, or a report someone has added a file to.
+    rm -rf -- "$copy/build/qa"
+    mkdir -p "$copy/build/qa/qemu"
+    echo 'mine' > "$copy/build/qa/qemu/archive"
+    status=0
+    qa || status=$?
+    [[ $status -eq 2 && "$(cat "$copy/build/qa/qemu/archive" 2>/dev/null)" == 'mine' ]] \
+        || fault "a folder no run made was not left alone (exit $status)"
+    for added in mine 'default/mine'; do
+        last_report
+        qa && qa || fault 'two runs in a row failed'
+        echo 'mine' > "$copy/build/qa/qemu/$added"
+        status=0
+        qa || status=$?
+        [[ $status -eq 2 && "$(cat "$copy/build/qa/qemu/$added" 2>/dev/null)" == 'mine' ]] \
+            || fault "a file added to the report as $added was not left alone (exit $status)"
+    done
 
     # A folder the run did not make is not its to remove, whatever its name.
     last_report
