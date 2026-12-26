@@ -22,6 +22,7 @@ bash tools/tests/test_qa_keeps_report.sh
     -Ikernel/include tools/tests/test_devicetree.c kernel/core/devicetree/devicetree.c \
     -o build/tests/test_devicetree
 ./build/tests/test_devicetree
+python3 tools/tests/test_check_docs.py
 python3 tools/tests/check_docs.py
 "$CC" -std=c2x -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -Ikernel/arch/arm64 tools/tests/test_pl011.c kernel/arch/arm64/pl011.c \
