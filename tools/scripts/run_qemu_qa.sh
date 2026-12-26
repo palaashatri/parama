@@ -20,8 +20,11 @@
 # in place, except between the two moves that publish the new one, when the old
 # one is in qemu.old.*/report (qemu-arm64.old.*/report). Such a run keeps its own
 # logs in qemu.next.*/ (qemu-arm64.next.*/). An ISO found through the report
-# folder is refused, since that folder is replaced. An ISO given by hand must be
-# built from this checkout's revision: older kernels lack what is looked for.
+# folder is refused, since that folder is replaced. So is a report folder holding
+# anything a run did not write (report-files.txt lists what it wrote): move it
+# away. An ISO given by hand must be built from this checkout's revision: older
+# kernels lack what is looked for. Check an older one with its own revision's
+# copy of this script (git worktree add <folder> <revision>).
 # build/qemu-com1.log is the last x86_64 log (CI artifact).
 # One run per CPU at a time in a checkout; a second one is refused. A run waits for
 # a build in progress, and builds wait while it takes its copies.
@@ -36,7 +39,7 @@ while [[ $# -gt 0 ]]; do
         --arch) ARCH="${2:?--arch needs a value}"; shift 2 ;;
         --runs) RUNS="${2:?--runs needs a value}"; shift 2 ;;
         --resolution) RESOLUTIONS+=("${2:?--resolution needs a value}"); shift 2 ;;
-        -h|--help) sed -n '2,27p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
         -*) echo "[QEMU][ERROR] Unknown option: $1" >&2; exit 2 ;;
         *) ISO="$1"; shift ;;
     esac
@@ -138,6 +141,15 @@ if [[ "$ARCH" == arm64 ]]; then
     CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2" "fault|$FAULT_ISO||--expect-fault")
 fi
 
+# Publishing deletes the last report, so it may hold only what a run put there.
+only_ours() {
+    [[ -e "$REPORT" || -L "$REPORT" ]] || return 0
+    [[ -d "$REPORT" && ! -L "$REPORT" && -f "$REPORT/report-files.txt" ]] || return 1
+    [[ -z "$(cd "$REPORT" && find . -mindepth 1 | grep -Fxv -f report-files.txt)" ]]
+}
+only_ours || {
+    echo "[QEMU][ERROR] $REPORT holds files this runner did not write; move it elsewhere first" >&2; exit 2; }
+
 exec 8>&- # every file to be booted is now under $QA
 
 trap - EXIT # from here on there are logs worth keeping
@@ -178,15 +190,23 @@ for config in "${CONFIGS[@]}"; do
 done
 [[ "$ARCH" == x86_64 && -n "$last_log" && -f "$last_log" ]] && cp "$last_log" "$ROOT/build/qemu-com1.log"
 
-# The new report is complete: put it in place. The old one waits in a folder made
-# here, so nothing this run did not make is ever removed.
+# The new report is complete: list what is in it and put it in place. The old one
+# waits in a folder made here, and is removed only if it still holds nothing else.
+: > "$QA/report-files.txt"
+(cd "$QA" && find . -mindepth 1 > report-files.txt)
+keep=0
+only_ours || keep=1
 spare=""
 if [[ -e "$REPORT" ]]; then
     spare="$(mktemp -d "$REPORT.old.XXXXXX")"
     mv -- "$REPORT" "$spare/report"
 fi
 mv -- "$QA" "$REPORT"
-[[ -z "$spare" ]] || rm -rf -- "$spare"
+if [[ -n "$spare" && $keep -eq 0 ]]; then
+    rm -rf -- "$spare"
+elif [[ -n "$spare" ]]; then
+    echo "[QEMU] Files were added to the last report during the run; it is kept in $spare/report" >&2
+fi
 QA="$REPORT"
 if [[ $failures -ne 0 ]]; then
     echo "[QEMU][FAIL] $failures boot(s) failed; evidence in $QA" >&2
