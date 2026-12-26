@@ -27,7 +27,7 @@ implemented and host checks pass but hardware acceptance has not been executed;
 | M14 first phone | PLAN | none | boot, screen and touch on an iPhone 7 |
 | M15 Android apps and browser | PLAN | none | one open-source Android app, one Chromium-based browser |
 | M16 phone calls | PLAN | none | a call placed and received on a real network |
-| ARM-00 ARM64 boot — QEMU `virt` | PASS | 2026-12-23, QEMU 8.2.2 + `QEMU_EFI.fd`, kernel `0946ad1d…29b70e`: `run_qemu_qa.sh --arch arm64 --runs 10 --resolution 800x600 --resolution 640x480` → 50/50 cold boots: default, both resolutions, entry at EL2, and a fault-test kernel whose bad read is caught and described. Same serial and pixel checks as x86-64. With no device tree it still boots to the correct screen, without a log (checked once by hand) | No real ARM64 hardware has been tried |
+| ARM-00 ARM64 boot — QEMU `virt` | PASS | 2026-12-26, QEMU 8.2.2 + `QEMU_EFI.fd`, kernel `bc726405…61a6e7`: `run_qemu_qa.sh --arch arm64 --runs 10 --resolution 800x600 --resolution 640x480` → 50/50 cold boots: default, both resolutions, entry at EL2, and a fault-test kernel whose bad read is caught and described. Same serial and pixel checks as x86-64. With no device tree it still boots to the correct screen, without a log (checked once by hand) | No real ARM64 hardware has been tried |
 | ARM64 from M2 on | PLAN | none | every gate from M2 on both CPUs ([hardware.md](hardware.md)) |
 
 **Strict ban on status inflation.** A BIOS/UEFI splash is not a desktop;
@@ -44,10 +44,10 @@ inspection, a monotonic 4 KiB frame allocation smoke test using HHDM, a direct
 framebuffer diagnostic splash, and a deliberate halt. Everything specific to one
 CPU is behind `kernel/include/parama/arch.h`. On ARM64 a CPU fault is caught, and
 it is described only once the serial console is up, which needs a PL011 directly
-under the device tree root; otherwise the kernel just halts. A port that can be
-read but faults when written is not handled: the boot may stop before or after
-the screen appears. On x86-64 fault
-handling arrives with the IDT in M2. A
+under the device tree root; otherwise the kernel just halts. A port that faults
+when read or written is dropped and the kernel carries on with the screen only;
+an access error that hardware reports late, as an SError, is not caught. On x86-64
+fault handling arrives with the IDT in M2. A
 read-only bootloader-provided memory map is not a persistent allocator state;
 only `LIMINE_MEMMAP_USABLE` regions may be allocated. No interrupts are enabled
 in M1, no Ring 3 process exists, and no bootloader-reclaimable memory is freed.
