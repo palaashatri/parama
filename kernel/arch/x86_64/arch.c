@@ -1,4 +1,4 @@
-#include "parama/serial.h"
+#include "parama/arch.h"
 #include <stdint.h>
 #define COM1 0x3f8u
 static inline void outb(uint16_t port, uint8_t data) {
@@ -9,7 +9,8 @@ static inline uint8_t inb(uint16_t port) {
     __asm__ volatile ("inb %1, %0" : "=a"(result) : "Nd"(port));
     return result;
 }
-void serial_init(void) {
+bool arch_console_init(const arch_boot_info_t *boot) {
+    (void)boot; /* COM1 has a fixed address on PCs */
     outb(COM1 + 1, 0x00); /* disable UART interrupts */
     outb(COM1 + 3, 0x80); /* divisor latch access */
     outb(COM1 + 0, 0x01); /* baud divisor low: 115200 */
@@ -17,8 +18,9 @@ void serial_init(void) {
     outb(COM1 + 3, 0x03); /* 8N1 */
     outb(COM1 + 2, 0xc7); /* FIFO enabled, clear, 14-byte threshold */
     outb(COM1 + 4, 0x03); /* DTR and RTS */
+    return true;
 }
-void serial_putc(char ch) {
+void arch_console_putc(char ch) {
     /* Bounded UART polling: never wedge the kernel if the port disappears. */
     for (uint32_t spins = 0; spins < 100000u; ++spins) {
         if ((inb(COM1 + 5) & 0x20u) != 0) {
@@ -27,22 +29,8 @@ void serial_putc(char ch) {
         }
     }
 }
-void serial_write(const char *text) {
-    if (text == 0) return;
-    for (; *text; ++text) {
-        if (*text == '\n') serial_putc('\r');
-        serial_putc(*text);
-    }
+const char *arch_description(void) { return "x86-64"; }
+void arch_halt(void) {
+    for (;;) __asm__ volatile ("cli; hlt");
 }
-void serial_line(const char *text) { serial_write(text); serial_write("\n"); }
-void serial_hex64(uint64_t value) {
-    static const char digits[] = "0123456789abcdef";
-    serial_write("0x");
-    for (int i = 15; i >= 0; --i) serial_putc(digits[(value >> (i * 4)) & 15u]);
-}
-void serial_dec64(uint64_t value) {
-    char buf[20];
-    unsigned used = 0;
-    do { buf[used++] = (char)('0' + (value % 10u)); value /= 10u; } while (value != 0);
-    while (used) serial_putc(buf[--used]);
-}
+bool arch_faults_reported(void) { return false; /* needs the IDT: M2 */ }

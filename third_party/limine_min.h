@@ -16,6 +16,7 @@
 #define LIMINE_MEMMAP_REQUEST_ID { LIMINE_COMMON_MAGIC, 0x67cf3d9d378a806fULL, 0xe304acdfc50c3c62ULL }
 #define LIMINE_FRAMEBUFFER_REQUEST_ID { LIMINE_COMMON_MAGIC, 0x9d5827dcd881dd75ULL, 0xa3148604f6fab11bULL }
 #define LIMINE_BOOTLOADER_INFO_REQUEST_ID { LIMINE_COMMON_MAGIC, 0xf55038d8e2a1202fULL, 0x279426fcf5f59740ULL }
+#define LIMINE_DTB_REQUEST_ID { LIMINE_COMMON_MAGIC, 0xb40ddb48fb54bac7ULL, 0x545081493f81ffb7ULL }
 #define LIMINE_FRAMEBUFFER_RGB 1
 #define LIMINE_MEMMAP_USABLE 0
 struct limine_hhdm_response { uint64_t revision; uint64_t offset; };
@@ -47,6 +48,8 @@ struct limine_bootloader_info_response { uint64_t revision; char *name; char *ve
 struct limine_bootloader_info_request {
     uint64_t id[4]; uint64_t revision; struct limine_bootloader_info_response *response;
 };
+struct limine_dtb_response { uint64_t revision; void *dtb_ptr; };
+struct limine_dtb_request { uint64_t id[4]; uint64_t revision; struct limine_dtb_response *response; };
 _Static_assert(sizeof(struct limine_memmap_entry) == 24, "Limine memmap ABI");
 _Static_assert(sizeof(struct limine_framebuffer) == 80, "Limine framebuffer ABI");
 #endif

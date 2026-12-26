@@ -2,7 +2,7 @@
 
 **Status date:** 2026-12-23  
 **Repository:** a mobile operating system on its own microkernel, at research stage  
-**Target:** ARM64 and x86-64. Only x86-64 (UEFI, Limine, 4-level paging) boots today; ARM64 is planned (§5.3)  
+**Target:** ARM64 and x86-64, both booting through UEFI and Limine with 4-level paging (§5.3)  
 **Kernel:** C23, supervisor/ring 0  
 **Services:** freestanding C++23, eventually unprivileged/ring 3  
 **Primary dev host:** Windows 11 + WSL2 Ubuntu or Docker Desktop for compilation + VirtualBox native Windows QA  
@@ -24,8 +24,8 @@ implemented and host checks pass but hardware acceptance has not been executed;
 
 | Gate | State | Verified evidence | Still required |
 |---|---|---|---|
-| M0 source/toolchain | PASS | 2026-12-23 (after the §1.3 rename), Ubuntu 24.04 (cloud container, not WSL), Clang/LLD 18.1.3: `build.sh` downloads Limine v12.9.3, SHA-256 verifies, ISO built with checksum printed; `check.sh` passes; three clean builds give identical kernel SHA-256 `f4320d62…8409ca`. First passed 2026-10-24 with kernel `5d38aa69…456ee` | Re-run on a WSL2 host to confirm the Windows path (no change expected) |
-| M1 boot diagnostic — QEMU/OVMF | PASS | 2026-12-23, QEMU 8.2.2 + OVMF `OVMF_CODE_4M.fd`, kernel `f4320d62…8409ca`: `run_qemu_qa.sh --runs 10 --resolution 800x600 --resolution 640x480` → 30/30 cold boots; each has ordered COM1 markers, no fatal, granted mode equal to requested, PNG captured, and screen pixel-identical to a host render of `boot_display.c`; PNGs at 1280x800 and 640x480 manually reviewed (text reads correctly). CI runs the same gate and uploads `build/qa/qemu/` | — (320x200: OVMF offers no mode below 640x480; covered only by host unit test) |
+| M0 source/toolchain | PASS | 2026-12-23, Ubuntu 24.04 (cloud container, not WSL), Clang/LLD 18.1.3: `build.sh` downloads Limine v12.9.3, SHA-256 verifies, ISO built with checksum printed; `check.sh` passes; three clean builds give identical kernel SHA-256 `1a47d916…f1deee` (x86-64) and `21d0e618…2b928a` (ARM64). First passed 2026-10-24 with kernel `5d38aa69…456ee` | Re-run on a WSL2 host to confirm the Windows path (no change expected) |
+| M1 boot diagnostic — QEMU/OVMF | PASS | 2026-12-23, QEMU 8.2.2 + OVMF `OVMF_CODE_4M.fd`, kernel `1a47d916…f1deee`: `run_qemu_qa.sh --runs 10 --resolution 800x600 --resolution 640x480` → 30/30 cold boots; each has ordered COM1 markers, no fatal, granted mode equal to requested, PNG captured, and screen pixel-identical to a host render of `boot_display.c`; PNGs at 1280x800 and 640x480 manually reviewed (text reads correctly). CI runs the same gate and uploads `build/qa/qemu/` | — (320x200: OVMF offers no mode below 640x480; covered only by host unit test) |
 | M1 boot diagnostic — VirtualBox 7.2 (primary) | CODE | Same kernel; `run_qa.ps1` updated for the renamed serial tags but not executed | `run_qa.ps1 -TargetMilestone BOOT` on Windows; repetition option in `run_qa.ps1`; 320x200 if the VirtualBox GOP offers it |
 | M2 memory and exceptions | PLAN | Early monotonic frame source exists, but no fully managed PMM/IDT | fault tests, allocator reclaim, VMM and paging |
 | M3 kernel threading and Ring 3 | PLAN | none | context switch, privilege boundary, isolated tasks |
@@ -42,7 +42,8 @@ implemented and host checks pass but hardware acceptance has not been executed;
 | M14 first phone | PLAN | none | boot, screen and touch on an iPhone 7 |
 | M15 Android apps and browser | PLAN | none | one open-source Android app, one Chromium-based browser |
 | M16 phone calls | PLAN | none | a call placed and received on a real network |
-| ARM64 port | PLAN | none; only x86-64 code exists | ARM-00, then every gate from M2 on both CPUs (§5.3) |
+| ARM-00 ARM64 boot — QEMU `virt` | PASS | 2026-12-26, QEMU 8.2.2 + `QEMU_EFI.fd`, kernel `04102a41…0a0b6f`: `run_qemu_qa.sh --arch arm64 --runs 10 --resolution 800x600 --resolution 640x480` → 50/50 cold boots: default, both resolutions, entry at EL2, and a fault-test kernel whose bad read is caught and described. Same serial and pixel checks as x86-64. With no device tree it still boots to the correct screen, without a log (checked once by hand) | No real ARM64 hardware has been tried |
+| ARM64 from M2 on | PLAN | none | every gate from M2 on both CPUs (§5.3) |
 
 **Strict ban on status inflation.** A BIOS/UEFI splash is not a desktop;
 painting directly from kernel is not a user-space graphics driver; running Doom
@@ -52,9 +53,16 @@ never prove graphics, user input, security isolation, or crash recovery.
 ### 0.1 What M1 currently does
 
 `kernel/main.c` contains the actual Limine higher-half kernel entry, required
-boot-data checks, COM1 115200 8N1 serial messages, LIMINE usable memory-map
+boot-data checks, serial messages (COM1 at 115200 8N1 on x86-64, the PL011 port
+named by the device tree on ARM64), LIMINE usable memory-map
 inspection, a monotonic 4 KiB frame allocation smoke test using HHDM, a direct
-framebuffer diagnostic splash, and a deliberate `cli; hlt` end state. A
+framebuffer diagnostic splash, and a deliberate halt. Everything specific to one
+CPU is behind `kernel/include/parama/arch.h`. On ARM64 a CPU fault is caught, and
+it is described only once the serial console is up, which needs a PL011 directly
+under the device tree root; otherwise the kernel just halts. A port that faults
+when read or written is dropped and the kernel carries on with the screen only;
+an access error that hardware reports late, as an SError, is not caught. On x86-64
+fault handling arrives with the IDT in M2. A
 read-only bootloader-provided memory map is not a persistent allocator state;
 only `LIMINE_MEMMAP_USABLE` regions may be allocated. No interrupts are enabled
 in M1, no Ring 3 process exists, and no bootloader-reclaimable memory is freed.
@@ -300,9 +308,9 @@ provisioning can use internal kernel calls, not ambient syscalls.
 
 ### 3.1 Compiler and ABI rules
 
-Kernel: `-std=c2x -ffreestanding -fno-pic -fno-pie -mcmodel=kernel
--fno-stack-protector -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mno-80387
--Wall -Wextra -Werror`; preserve symbols and avoid linking host CRT/libc.
+Kernel: `-std=c2x -ffreestanding -fno-pic -fno-pie -fno-stack-protector
+-Wall -Wextra -Werror`, plus `-mcmodel=kernel -mno-red-zone -mno-mmx -mno-sse
+-mno-sse2 -mno-80387` on x86-64 and `-mgeneral-regs-only -mstrict-align` on ARM64; preserve symbols and avoid linking host CRT/libc.
 The linker script uses a higher-half ELF with separate R/W, R/X, R segments.
 No hosted malloc, printf, exceptions, TLS or hidden GNU extensions in the kernel.
 
@@ -326,8 +334,10 @@ PARAMA/
   toolchain/                       deterministic architecture toolchain
   third_party/                     vendored interfaces with license notices
   kernel/
-    arch/x86_64/                  Limine handoff, serial, IDT, trap/syscalls
-    arch/arm64/                   planned ARM64 equivalent
+    arch/x86_64/                  COM1, halt, linker script; IDT, traps, syscalls planned
+    arch/arm64/                   entry, fault report, PL011, linker script
+    core/console/                 text output shared by both CPUs
+    core/devicetree/              finds the serial port in a device tree
     core/memory/                  PMM/VMM (boot allocator currently)
     core/scheduler/               planned scheduler
     core/capabilities/            planned capability management
@@ -745,12 +755,19 @@ apps until many people use it.
 
 ### 5.3 ARM64, efficiency and phone hardware
 
-**Status: PLAN.** ARM64 is a main target alongside x86-64 (owner decision,
-2026-12-23), not a later port. No ARM64 code exists yet.
+**Status: boots in QEMU (ARM-00).** ARM64 is a main target alongside x86-64
+(owner decision, 2026-12-23), not a later port. Everything from M2 on is still
+to be written for both.
 
 - CPU-specific code stays in `kernel/arch/`, behind one interface shared by both
-  CPUs. Everything above it is common code. Agree the interface before M2 code
-  is written, so paging, traps and app isolation are designed once.
+  CPUs: `kernel/include/parama/arch.h`. Everything above it is common code, and
+  `check.sh` fails if assembly, the base address of a PC serial port written in
+  hexadecimal (`0x3f8`, `0x2f8`, `0x3e8` or `0x2e8`) or `COM1 +` appears there.
+  It cannot recognise other spellings or every device address, so review for
+  those. Extend the interface at the start of each milestone, before
+  writing either CPU's side.
+- Limine may enter at EL1, or at EL2 with VHE. Both must keep working; the boot
+  gate covers both.
 - Never hard-code the page size. Support 4 KB and 16 KB.
 - Hardware layout comes from the bootloader, ACPI or a device tree, not from
   constants in common code.
@@ -837,8 +854,8 @@ emulation.
 build on Windows/WSL, fix only actual observed boot/build defects, keep COM1
 logs and screenshot, then repeat 10 cold boots. Once green, partition M2 into
 `PMM free/reclaim`, `paging`, `GDT/IDT + fault diagnostics`, and `timer plumbing`
-with interface-first PRs and independent host unit tests. Agree the
-`kernel/arch/` interface and pass ARM-00 (§5.3) before writing M2 code. Do not work on the
+with interface-first PRs and independent host unit tests. ARM-00 has
+passed (§5.3); extend `arch.h` for paging and traps before writing M2 code. Do not work on the
 compositor or Doom until the Ring 3 and IPC gates are real.
 
 ---

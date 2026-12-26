@@ -35,8 +35,37 @@ jobs:
           name: parama-ci-evidence
           path: |
             build/qemu-com1.log
-            build/qa/qemu/**/*.log
-            build/qa/qemu/**/*.png
-            build/qa/qemu/summary.txt
+            build/qa/qemu*/**/*.log
+            build/qa/qemu*/**/*.png
+            build/qa/qemu*/**/summary.txt
             build/kernel.elf
+          if-no-files-found: warn
+  build-and-boot-arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      QA_RUNS: ${{ github.event_name == 'pull_request' && '3' || '10' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build and VM prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld libclang-rt-dev cmake ninja-build curl xorriso \
+            build-essential qemu-system-arm qemu-efi-aarch64 python3
+      - name: Build the ARM64 kernels and ISOs
+        run: bash tools/scripts/build.sh arm64
+      - name: Run host tests and ELF checks
+        run: bash tools/scripts/check.sh
+      - name: Boot gate under QEMU (serial, screen, EL2 entry, deliberate fault)
+        run: bash tools/scripts/run_qemu_qa.sh --arch arm64 --runs "$QA_RUNS" --resolution 800x600 --resolution 640x480
+      - name: Preserve VM serial and screenshot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parama-ci-evidence-arm64
+          path: |
+            build/qa/qemu-arm64*/**/*.log
+            build/qa/qemu-arm64*/**/*.png
+            build/qa/qemu-arm64*/**/summary.txt
+            build/arm64/kernel.elf
           if-no-files-found: warn

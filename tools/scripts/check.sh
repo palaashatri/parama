@@ -4,6 +4,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 : "${CC:=clang}"
 mkdir -p build/tests
+bash tools/tests/test_build_lock.sh
+bash tools/tests/test_qa_keeps_report.sh
 "$CC" -std=c2x -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -Ikernel/include -Ithird_party tools/tests/test_memory.c kernel/core/memory/boot_alloc.c \
     -o build/tests/test_memory
@@ -16,4 +18,23 @@ mkdir -p build/tests
     -o build/tests/test_intelligence_abi
 ./build/tests/test_display
 ./build/tests/test_intelligence_abi
-python3 tools/tests/check_elf.py build/kernel.elf
+"$CC" -std=c2x -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -Ikernel/include tools/tests/test_devicetree.c kernel/core/devicetree/devicetree.c \
+    -o build/tests/test_devicetree
+./build/tests/test_devicetree
+"$CC" -std=c2x -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -Ikernel/arch/arm64 tools/tests/test_pl011.c kernel/arch/arm64/pl011.c \
+    -o build/tests/test_pl011
+./build/tests/test_pl011
+# Shared kernel code must stay free of CPU-specific code (AGENTS.md 5.3).
+# This catches assembly files, inline assembly in any spelling, and the PC serial
+# port numbers; it cannot recognise every device address.
+python3 tools/tests/check_shared.py kernel
+checked=0
+for pair in "build/kernel.elf x86_64" "build/arm64/kernel.elf arm64" "build/arm64-fault/kernel.elf arm64"; do
+    read -r elf arch <<< "$pair"
+    [[ -f "$elf" ]] || continue
+    python3 tools/tests/check_elf.py "$elf" "$arch"
+    checked=$((checked + 1))
+done
+[[ $checked -gt 0 ]] || { echo '[CHECK][FAIL] No kernel built; run build.sh first' >&2; exit 1; }
