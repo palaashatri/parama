@@ -36,6 +36,7 @@ put each fact in one place and link to it.
 bash tools/scripts/build.sh            # x86-64 kernel and ISO
 bash tools/scripts/build.sh arm64      # ARM64 kernel and ISO
 bash tools/scripts/check.sh            # unit tests and binary checks
+bash tools/scripts/check_repo.sh       # documentation checks
 bash tools/scripts/run_qemu_qa.sh --runs 3 --resolution 800x600 --resolution 640x480
 bash tools/scripts/run_qemu_qa.sh --arch arm64 --runs 3 --resolution 800x600 --resolution 640x480
 ```
@@ -77,7 +78,7 @@ tested.
 ## Every pull request
 
 1. One subject, as small as it can be while still proving something.
-2. Warnings are errors. Run `check.sh`, and the boot test on both CPUs if the
+2. Warnings are errors. Run `check.sh` and `check_repo.sh`, and the boot test on both CPUs if the
    kernel or packaging changed.
 3. Add tests for what must fail: bad pointers, malformed input, running out of
    memory, a crash halfway through.
