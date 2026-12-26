@@ -36,10 +36,3 @@ for pair in "build/kernel.elf x86_64" "build/arm64/kernel.elf arm64" "build/arm6
     checked=$((checked + 1))
 done
 [[ $checked -gt 0 ]] || { echo '[CHECK][FAIL] No kernel built; run build.sh first' >&2; exit 1; }
-# Documentation and workflows, last so that their failure hides no other result. The
-# nightly workflow skips them: neither may hold back an ISO.
-if [[ "${PARAMA_SKIP_REPO_CHECKS:-}" != 1 ]]; then
-    python3 tools/tests/test_check_docs.py
-    python3 tools/tests/check_docs.py
-    python3 tools/tests/test_workflows.py
-fi

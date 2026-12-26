@@ -21,15 +21,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang lld libclang-rt-dev cmake ninja-build curl xorriso \
-            build-essential qemu-system-x86 ovmf python3 python3-markdown-it
+            build-essential qemu-system-x86 ovmf python3
       - name: Build verified Limine UEFI ISO
-        id: build
         run: bash tools/scripts/build.sh
       - name: Run memory, framebuffer, and ELF host tests
         run: bash tools/scripts/check.sh
       - name: M1 gate under OVMF/QEMU (COM1 + pixel-exact screen)
-        # A failed host check must not cost the boot evidence.
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash tools/scripts/run_qemu_qa.sh --runs "$QA_RUNS" --resolution 800x600 --resolution 640x480
       - name: Preserve VM serial and screenshot evidence
         if: always()
@@ -54,15 +51,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang lld libclang-rt-dev cmake ninja-build curl xorriso \
-            build-essential qemu-system-arm qemu-efi-aarch64 python3 python3-markdown-it
+            build-essential qemu-system-arm qemu-efi-aarch64 python3
       - name: Build the ARM64 kernels and ISOs
-        id: build
         run: bash tools/scripts/build.sh arm64
       - name: Run host tests and ELF checks
         run: bash tools/scripts/check.sh
       - name: Boot gate under QEMU (serial, screen, EL2 entry, deliberate fault)
-        # A failed host check must not cost the boot evidence.
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash tools/scripts/run_qemu_qa.sh --arch arm64 --runs "$QA_RUNS" --resolution 800x600 --resolution 640x480
       - name: Preserve VM serial and screenshot evidence
         if: always()
@@ -92,3 +86,16 @@ jobs:
             libfreetype-dev libsdl2-dev
       - name: Test the toolkit, apps, both shells and the build's protections
         run: bash tools/scripts/test_ui.sh
+
+  # A job of its own: nothing here can cost the kernel jobs their evidence.
+  repository-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Markdown parser
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 python3-markdown-it
+      - name: Check the documentation
+        run: bash tools/scripts/check_repo.sh

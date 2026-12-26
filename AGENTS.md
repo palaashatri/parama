@@ -36,6 +36,7 @@ put each fact in one place and link to it.
 bash tools/scripts/build.sh            # x86-64 kernel and ISO
 bash tools/scripts/build.sh arm64      # ARM64 kernel and ISO
 bash tools/scripts/check.sh            # unit tests and binary checks
+bash tools/scripts/check_repo.sh       # documentation checks
 bash tools/scripts/test_ui.sh          # toolkit and Start screen tests, on this PC
 bash tools/scripts/preview.sh          # the Start screen in a window, on this PC
 bash tools/scripts/run_qemu_qa.sh --runs 3 --resolution 800x600 --resolution 640x480
@@ -84,8 +85,9 @@ tested.
 ## Every pull request
 
 1. One subject, as small as it can be while still proving something.
-2. Warnings are errors. Run `check.sh`, the boot test on both CPUs if the kernel or
-   packaging changed, and `test_ui.sh` if `ui/` or `shells/` changed.
+2. Warnings are errors. Run `check.sh` and `check_repo.sh`, the boot test on both
+   CPUs if the kernel or packaging changed, and `test_ui.sh` if `ui/` or `shells/`
+   changed.
 3. Add tests for what must fail: bad pointers, malformed input, running out of
    memory, a crash halfway through.
 4. Anything that parses untrusted input gets damaged-input tests under

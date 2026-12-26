@@ -52,8 +52,12 @@ bash tools/scripts/build.sh arm64      # ARM64: build/arm64/, plus a kernel that
 bash tools/scripts/check.sh            # unit tests and checks on whatever was built
 ```
 
-`check.sh` checks the documentation and the workflows last, and CI requires both. The
-nightly workflow sets `PARAMA_SKIP_REPO_CHECKS=1`, so neither can hold back an ISO.
+The documentation has its own check, which CI runs as a separate job. A broken link
+there holds back neither the kernel checks nor a nightly ISO.
+
+```bash
+bash tools/scripts/check_repo.sh       # links, anchors, index; needs python3-markdown-it
+```
 
 Boot tests need QEMU and its firmware: `qemu-system-x86 ovmf` for x86-64,
 `qemu-system-arm qemu-efi-aarch64` for ARM64.

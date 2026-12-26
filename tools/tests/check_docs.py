@@ -12,6 +12,14 @@ except ImportError:
     sys.exit('[DOCS][FAIL] needs the Markdown parser: sudo apt-get install python3-markdown-it')
 
 ROOT = Path(__file__).resolve().parents[2]
+
+def refuse_link(path):
+    """A path reached through a symbolic link is not ours to read, or even to list."""
+    if path.is_symlink():
+        sys.exit(f'[DOCS][FAIL] {path.relative_to(ROOT)} is reached through a symbolic link')
+
+
+refuse_link(ROOT / 'docs')
 PAGES = [ROOT / 'README.md', ROOT / 'AGENTS.md', *sorted((ROOT / 'docs').glob('*.md'))]
 problems = []
 
@@ -74,10 +82,9 @@ def anchors(path):
     return found
 
 
-# Before any page is read: a page that is a link to elsewhere is not ours to read.
+# Before any page is read.
 for page in PAGES:
-    if page.resolve() != page:
-        sys.exit(f'[DOCS][FAIL] {page.relative_to(ROOT)} is reached through a symbolic link')
+    refuse_link(page)
 
 for page in PAGES:
     for target in links(page)[0]:
