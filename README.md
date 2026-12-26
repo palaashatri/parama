@@ -12,7 +12,7 @@ On Ubuntu 24.04, or Ubuntu under WSL2 on Windows:
 
 ```bash
 sudo apt-get install -y clang lld libclang-rt-dev cmake ninja-build curl xorriso \
-  build-essential python3 qemu-system-x86 ovmf
+  build-essential python3 python3-markdown-it qemu-system-x86 ovmf
 bash tools/scripts/build.sh
 qemu-system-x86_64 -machine q35 -m 512M -serial stdio -cdrom build/parama.iso \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd

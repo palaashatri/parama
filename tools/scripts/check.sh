@@ -37,6 +37,7 @@ done
 ./build/tests/test_devicetree
 python3 tools/tests/test_check_docs.py
 python3 tools/tests/check_docs.py
+python3 tools/tests/test_workflows.py
 "$CC" -std=c2x -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -Ikernel/arch/arm64 tools/tests/test_pl011.c kernel/arch/arm64/pl011.c \
     -o build/tests/test_pl011
