@@ -27,7 +27,7 @@ implemented and host checks pass but hardware acceptance has not been executed;
 | M14 first phone | PLAN | none | boot, screen and touch on an iPhone 7 |
 | M15 Android apps and browser | PLAN | none | one open-source Android app, one Chromium-based browser |
 | M16 phone calls | PLAN | none | a call placed and received on a real network |
-| ARM-00 ARM64 boot — QEMU `virt` | PASS | 2026-12-26, QEMU 8.2.2 + `QEMU_EFI.fd`, kernel `bc726405…61a6e7`: `run_qemu_qa.sh --arch arm64 --runs 10 --resolution 800x600 --resolution 640x480` → 50/50 cold boots: default, both resolutions, entry at EL2, and a fault-test kernel whose bad read is caught and described. Same serial and pixel checks as x86-64. With no device tree it still boots to the correct screen, without a log (checked once by hand) | No real ARM64 hardware has been tried |
+| ARM-00 ARM64 boot — QEMU `virt` | PASS | 2026-12-26, QEMU 8.2.2 + `QEMU_EFI.fd`, kernel `37e60383…7e5075`: `run_qemu_qa.sh --arch arm64 --runs 10 --resolution 800x600 --resolution 640x480` → 50/50 cold boots: default, both resolutions, entry at EL2, and a fault-test kernel whose bad read is caught and described. Same serial and pixel checks as x86-64. With no device tree it still boots to the correct screen, without a log (checked once by hand) | No real ARM64 hardware has been tried |
 | ARM64 from M2 on | PLAN | none | every gate from M2 on both CPUs ([hardware.md](hardware.md)) |
 
 **Strict ban on status inflation.** A BIOS/UEFI splash is not a desktop;
