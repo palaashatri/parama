@@ -25,11 +25,11 @@ def problems(flow, text):
             found.append(f'{flow}: the boot gate can be skipped when a host check fails')
     if sum('id: build' in s for s in steps) != len(boots):
         found.append(f'{flow}: every boot gate needs a build step with `id: build`')
-    skips = len(re.findall(r'(?m)^ +PARAMA_SKIP_DOCS: 1$', text))
+    skips = len(re.findall(r'(?m)^ +PARAMA_SKIP_REPO_CHECKS: 1$', text))
     if flow == 'ci.yml' and (skips or text.count('python3-markdown-it') != len(boots)):
         found.append(f'{flow}: every job must run the documentation check, with python3-markdown-it')
     if flow == 'nightly.yml' and skips != 1:
-        found.append(f'{flow}: a documentation error must not hold back the nightly ISO')
+        found.append(f'{flow}: documentation and workflow checks must not hold back the nightly ISO')
     return found
 
 
@@ -40,6 +40,13 @@ for flow in BOOT_IF:
     # The check must notice a condition that needs the earlier steps to pass.
     if not problems(flow, text.replace('!cancelled() && ', '!cancelled() && success() && ')):
         bad.append(f'{flow}: success() in the boot condition goes unnoticed')
+
+# Those two checks run last, so their failure hides no result, and only they are skipped.
+script = (FLOWS.parents[1] / 'tools/scripts/check.sh').read_text(encoding='utf-8')
+kernel, skipped, block = script.partition('if [[ "${PARAMA_SKIP_REPO_CHECKS:-}" != 1 ]]; then\n')
+if not skipped or 'check_elf.py' not in kernel or 'check_elf.py' in block or any(
+        name not in block or name in kernel for name in ('check_docs.py', 'test_check_docs.py', 'test_workflows.py')):
+    bad.append('check.sh: documentation and workflow checks must come after the kernel checks')
 
 for line in bad:
     print(f'[CI-TEST][FAIL] {line}', file=sys.stderr)

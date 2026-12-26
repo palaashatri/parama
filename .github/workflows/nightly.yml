@@ -50,9 +50,9 @@ jobs:
         run: bash tools/scripts/build.sh
       - name: Host tests
         if: steps.gate.outputs.build == 'true'
-        # CI on main checks the documentation; it does not decide what is published.
+        # CI on main checks documentation and workflows; neither decides what is published.
         env:
-          PARAMA_SKIP_DOCS: 1
+          PARAMA_SKIP_REPO_CHECKS: 1
         run: bash tools/scripts/check.sh
 
       # Runs even if a host check failed, for its evidence; nothing is published then.
