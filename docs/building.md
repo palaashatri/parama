@@ -79,14 +79,12 @@ CI runs both gates on every pull request with three boots per mode, and ten on `
 
 In one checkout, one build runs at a time and a boot run waits for a build to finish, so
 it never tests files from two builds. The boots themselves do not hold up a build.
-A boot run replaces the last report only once it has finished: one that is refused or
-stops early leaves it, and keeps its own logs in `build/qa/qemu.next.*/`
-(`qemu-arm64.next.*/` for ARM64). If it stops while the new report is being put in
-place, the old one is in `qemu.old.*/report` (`qemu-arm64.old.*/report`). An ISO found
-through the report folder is refused. So is a report folder holding anything a run did
-not write (`report-files.txt` lists what it wrote): move it away. An ISO given by hand
-must be built from the same revision as the scripts; check an older one with its own
-revision's scripts (`git worktree add <folder> <revision>`).
+Every boot run writes to a new folder, `build/qa/qemu/<UTC time>.<random>/`
+(`qemu-arm64/` for ARM64), and moves or removes nothing already there, so clear old runs
+by hand. A refused run leaves no folder; one that stops after it starts booting keeps its
+logs, with no complete `summary.txt`. An ISO given by hand must be built from the same
+revision as the scripts; check an older one with its own revision's scripts
+(`git worktree add <folder> <revision>`).
 
 ## See the Start screen on a PC
 

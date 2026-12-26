@@ -14,17 +14,13 @@
 # ordered serial markers, no fatal, and a screendump identical to a host render
 # of the same kernel display code.
 #
-# Evidence: build/qa/qemu/<config>/run-NN.com1.log and run-NN.png, plus
-# build/qa/qemu/summary.txt (build/qa/qemu-arm64/ for arm64). That report is
-# replaced only by a run that reaches its end. A run that stops earlier leaves it
-# in place, except between the two moves that publish the new one, when the old
-# one is in qemu.old.*/report (qemu-arm64.old.*/report). Such a run keeps its own
-# logs in qemu.next.*/ (qemu-arm64.next.*/). An ISO found through the report
-# folder is refused, since that folder is replaced. So is a report folder holding
-# anything a run did not write (report-files.txt lists what it wrote): move it
-# away. Only listed files are ever deleted. An ISO given by hand must be built from
-# this checkout's revision: older kernels lack what is looked for. Check an older
-# one with its own revision's copy of this script (git worktree add <folder> <rev>).
+# Evidence: build/qa/qemu/<run>/<config>/run-NN.com1.log and run-NN.png, plus
+# build/qa/qemu/<run>/summary.txt (build/qa/qemu-arm64/ for arm64). <run> is a new
+# folder, named after the UTC start time, for every run: nothing already there is
+# moved or removed, so clear old runs by hand. A run that stops early has no
+# complete summary.txt. An ISO given by hand must be built from this checkout's
+# revision: older kernels lack what is looked for. Check an older one with its own
+# revision's copy of this script (git worktree add <folder> <rev>).
 # build/qemu-com1.log is the last x86_64 log (CI artifact).
 # One run per CPU at a time in a checkout; a second one is refused. A run waits for
 # a build in progress, and builds wait while it takes its copies.
@@ -39,7 +35,7 @@ while [[ $# -gt 0 ]]; do
         --arch) ARCH="${2:?--arch needs a value}"; shift 2 ;;
         --runs) RUNS="${2:?--runs needs a value}"; shift 2 ;;
         --resolution) RESOLUTIONS+=("${2:?--resolution needs a value}"); shift 2 ;;
-        -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}"; exit 0 ;;
         -*) echo "[QEMU][ERROR] Unknown option: $1" >&2; exit 2 ;;
         *) ISO="$1"; shift ;;
     esac
@@ -70,39 +66,13 @@ for path in "${FIRMWARES[@]}"; do
 done
 [[ -n "$firmware" ]] || { echo '[QEMU][ERROR] No UEFI firmware found for this CPU' >&2; exit 2; }
 
-# The report folder is replaced at the end, so finding the ISO must not lead
-# through it, by name or by any link on the way.
-inside="$(realpath -m -- "$QA")"
-through_report() { # <path> [links followed]
-    local at="$1" parent to
-    [[ $at == /* ]] || at="$PWD/$at"
-    while [[ $at != / ]]; do
-        parent="$(realpath -m -- "$(dirname -- "$at")")"
-        [[ "$parent/$(basename -- "$at")/" != "$inside"/* ]] || return 0
-        if [[ -L $at && ${2:-0} -lt 40 ]]; then
-            to="$(readlink -- "$at")"
-            [[ $to == /* ]] || to="$parent/$to"
-            ! through_report "$to" $((${2:-0} + 1)) || return 0
-        fi
-        at="$(dirname -- "$at")"
-    done
-    return 1
-}
-if through_report "$ISO"; then
-    echo "[QEMU][ERROR] $ISO leads into $QA, which a run replaces; copy it elsewhere first" >&2
-    exit 2
-fi
-
-# The report under $QA belongs to one run at a time, so hold a lock on it. The
-# lock sits beside $QA because $QA is replaced at the end.
-mkdir -p "$(dirname "$QA")"
+# One run per CPU at a time. Each gets a folder of its own, so a run never has to
+# move or delete an earlier one. A refused run removes the folder it just made;
+# one that has started booting keeps it, for its logs.
+mkdir -p "$QA"
 exec 9>"$QA.lock"
 flock -n 9 || { echo "[QEMU][ERROR] Another $ARCH boot QA is running in this checkout" >&2; exit 2; }
-# Work beside the last report, in a folder no one else has: an ISO the caller
-# keeps under build/ must not be swept away. A refused run removes it again; one
-# that has started booting keeps it, for its logs.
-REPORT="$QA"
-QA="$(mktemp -d "$REPORT.next.XXXXXX")"
+QA="$(mktemp -d "$QA/$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")"
 STAGING="$QA"
 trap 'rm -rf -- "$STAGING"' EXIT
 RENDERER="$QA/render_splash"
@@ -162,38 +132,6 @@ for kind in write alias run stack stale; do
     CONFIGS+=("fault-$kind|$QA/fault-$kind.iso||--expect-fault=$kind")
 done
 
-# Publishing replaces the last report, so it may hold only what a run put there.
-# Anything that stops that being checked counts against it.
-list_report() { # <folder>: what is in it, folders marked with a trailing slash
-    (cd "$1" && find . -mindepth 1 \( -type d -printf '%p/\n' -o -print \))
-}
-only_ours() {
-    [[ -e "$REPORT" || -L "$REPORT" ]] || return 0
-    [[ -d "$REPORT" && ! -L "$REPORT" && -f "$REPORT/report-files.txt" ]] || return 1
-    local found status=0
-    found="$(list_report "$REPORT")" || return 1
-    grep -Fxv -f "$REPORT/report-files.txt" <<< "$found" >/dev/null || status=$?
-    [[ $status -eq 1 ]] # nothing unlisted; 0 is something unlisted, more is an error
-}
-# Deletes what a report's own list names, never a whole folder: anything added to
-# it, at any time, stays behind.
-remove_listed() { # <report folder>
-    local dir="$1" list entry top
-    [[ -d $dir && ! -L $dir ]] && list="$(LC_ALL=C sort -r "$dir/report-files.txt")" || return 0
-    top="$(realpath -- "$dir")"
-    while IFS= read -r entry; do # reverse order: a folder's files before the folder
-        [[ $entry == ./* && $entry != */../* ]] || continue
-        [[ "$(realpath -m -- "$(dirname -- "$dir/$entry")")/" == "$top"/* ]] || continue
-        if [[ $entry == */ ]]; then
-            rmdir -- "$dir/$entry" 2>/dev/null || :
-        elif [[ ! -d "$dir/$entry" || -L "$dir/$entry" ]]; then
-            rm -f -- "$dir/$entry"
-        fi
-    done <<< "$list"
-}
-only_ours || {
-    echo "[QEMU][ERROR] $REPORT holds files this runner did not write; move it elsewhere first" >&2; exit 2; }
-
 exec 8>&- # every file to be booted is now under $QA
 
 trap - EXIT # from here on there are logs worth keeping
@@ -234,24 +172,6 @@ for config in "${CONFIGS[@]}"; do
 done
 [[ "$ARCH" == x86_64 && -n "$last_log" && -f "$last_log" ]] && cp "$last_log" "$ROOT/build/qemu-com1.log"
 
-# The new report is complete: list what is in it and put it in place. The old one
-# waits in a folder made here while that happens.
-: > "$QA/report-files.txt"
-list_report "$QA" > "$QA/report-files.txt"
-spare=""
-if [[ -e "$REPORT" ]]; then
-    spare="$(mktemp -d "$REPORT.old.XXXXXX")"
-    mv -- "$REPORT" "$spare/report"
-fi
-# -T: onto that very path, never inside a folder someone has since made there.
-mv -T -- "$QA" "$REPORT" || {
-    echo "[QEMU][ERROR] Could not put the report at $REPORT; it is in $QA" >&2; exit 2; }
-if [[ -n "$spare" ]]; then
-    remove_listed "$spare/report"
-    rmdir -- "$spare/report" "$spare" 2>/dev/null ||
-        echo "[QEMU] Kept what was not part of the last report in $spare/report" >&2
-fi
-QA="$REPORT"
 if [[ $failures -ne 0 ]]; then
     echo "[QEMU][FAIL] $failures boot(s) failed; evidence in $QA" >&2
     exit 1
