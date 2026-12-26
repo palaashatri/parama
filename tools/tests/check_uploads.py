@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
-"""Fails unless every workflow step that uploads boot reports picks up the files
-of a run, each of which has a folder of its own. Usage: check_uploads.py <workflow>..."""
+"""Fails unless each job that boots uploads the files of a run of its own CPU;
+each run has a folder of its own. Usage: check_uploads.py <workflow>..."""
 import pathlib
 import re
 import sys
+
+# Named here, not read from the workflows: a step that is removed or points at
+# the other CPU must not change what is expected of it.
+REQUIRED = {
+    ("ci.yml", "build-and-boot"): "qemu",
+    ("ci.yml", "build-and-boot-arm64"): "qemu-arm64",
+    ("nightly.yml", "nightly"): "qemu",
+}
 
 
 def covers(pattern: str, path: str) -> bool:
@@ -12,19 +20,22 @@ def covers(pattern: str, path: str) -> bool:
     return re.fullmatch(regex, path) is not None
 
 
-bad, steps = [], 0
-for name in sys.argv[1:]:
-    for block in re.findall(r"^( +)path: \|\n((?:\1 +.*\n)+)", pathlib.Path(name).read_text(), re.M):
-        patterns = block[1].split()
-        if not any(p.startswith("build/qa/") for p in patterns):
-            continue
-        steps += 1
-        report = "qemu-arm64" if any("qemu-arm64" in p for p in patterns) else "qemu"
-        for tail in ("default/run-01.com1.log", "default/run-01.png", "summary.txt"):
-            path = f"build/qa/{report}/20260101T000000Z.abc123/{tail}"
-            if not any(covers(p, path) for p in patterns):
-                bad.append(f"{name}: nothing uploads {path}")
-if bad or not steps:
-    print("\n".join(f"[QA-REPORT][FAIL] {line}" for line in bad or ["no workflow uploads a report"]),
-          file=sys.stderr)
+def job_text(workflow: str, job: str) -> str:
+    """The lines of one job, or nothing if there is no such job."""
+    found = re.search(rf"^  {re.escape(job)}:\n((?:(?:    .*)?\n)+)", workflow, re.M)
+    return found[1] if found else ""
+
+
+files = {pathlib.Path(name).name: pathlib.Path(name) for name in sys.argv[1:]}
+bad = []
+for (name, job), report in REQUIRED.items():
+    text = job_text(files[name].read_text(), job) if name in files else ""
+    patterns = [p for block in re.findall(r"^( +)path: \|\n((?:\1 +.*\n)+)", text, re.M)
+                for p in block[1].split()]
+    for tail in ("default/run-01.com1.log", "default/run-01.png", "summary.txt"):
+        path = f"build/qa/{report}/20260101T000000Z.abc123/{tail}"
+        if not any(covers(p, path) for p in patterns):
+            bad.append(f"{name}, job {job}: nothing uploads {path}")
+if bad:
+    print("\n".join(f"[QA-REPORT][FAIL] {line}" for line in bad), file=sys.stderr)
     sys.exit(1)

@@ -35,21 +35,34 @@ leftovers() {
         ln -s "$copy/file" "$copy/build/qa/$report/link"
     done
 }
-refused() { # <cpu> <expected refusal>
-    local before status=0
+refused() { # <cpu> <expected refusal> [argument]...
+    local before status=0 cpu="$1" why="$2"
+    shift 2
     leftovers
     before="$(state)"
-    bash "$copy/tools/scripts/run_qemu_qa.sh" --arch "$1" >"$copy/qa.log" 2>&1 || status=$?
+    bash "$copy/tools/scripts/run_qemu_qa.sh" --arch "$cpu" "$@" >"$copy/qa.log" 2>&1 || status=$?
     if grep -qE 'Missing prerequisite|No UEFI firmware' "$copy/qa.log"; then
-        echo "[QA-REPORT][SKIP] $1: $(tail -1 "$copy/qa.log")"
+        echo "[QA-REPORT][SKIP] $cpu: $(tail -1 "$copy/qa.log")"
         return
     fi
     checked=$((checked + 1))
-    [[ $status -ne 0 ]] && grep -q "$2" "$copy/qa.log" || fault "$1 was not refused as expected (exit $status)"
-    [[ "$(state)" == "$before" ]] || fault "$1: a refused run left something changed"
+    [[ $status -ne 0 ]] && grep -q "$why" "$copy/qa.log" || fault "$cpu was not refused as expected (exit $status)"
+    [[ "$(state)" == "$before" ]] || fault "$cpu: a refused run left something changed"
 }
-# Every workflow that uploads reports must pick up a run's files.
-python3 "$ROOT/tools/tests/check_uploads.py" "$ROOT"/.github/workflows/*.yml
+# Each job that boots must upload its own CPU's reports, and the check of that
+# must notice when one stops doing so.
+uploads() { python3 "$ROOT/tools/tests/check_uploads.py" "$@"; }
+uploads "$ROOT"/.github/workflows/*.yml
+broken() { # <what> <sed program for a copy of ci.yml>
+    rm -rf -- "$copy/workflows"
+    cp -r -- "$ROOT/.github/workflows" "$copy/workflows"
+    sed -i "$2" "$copy/workflows/ci.yml"
+    ! uploads "$copy"/workflows/*.yml >/dev/null 2>&1 || fault "the upload check accepted $1"
+}
+# The first job's lines end where the ARM64 job starts.
+broken 'a job with no report upload' '1,/build-and-boot-arm64:/{/build\/qa\//d}'
+broken 'a job uploading the other CPU only' '1,/build-and-boot-arm64:/s#build/qa/qemu\*#build/qa/qemu-arm64*#'
+! uploads "$ROOT/.github/workflows/ci.yml" >/dev/null 2>&1 || fault 'the upload check accepted a missing workflow'
 command -v xorriso >/dev/null || { echo '[QA-REPORT][SKIP] no xorriso'; exit 0; }
 # ARM64: an ordinary ISO whose pair record a stopped rebuild has removed.
 iso "$copy/build/arm64/parama.iso" /boot/kernel.elf
@@ -57,7 +70,7 @@ iso "$copy/build/arm64-fault/parama.iso" /boot/kernel.elf
 refused arm64 'was not built together with'
 # Either CPU: an ISO with no kernel in it.
 iso "$copy/build/parama.iso" /other
-refused x86_64 'No /boot/kernel.elf'
+refused x86_64 'No /boot/kernel.elf' --resolution 800x600
 # The rest goes as far as booting, so it needs QEMU. A stand-in for the boot
 # check answers at once: nothing is really booted.
 if ! grep -qE 'Missing prerequisite|No UEFI firmware' "$copy/qa.log"; then
@@ -81,6 +94,12 @@ SHIM
         untouched "$before" || fault "run $n moved, changed or removed something that was there"
         [[ $(reports) -eq $n ]] || fault "run $n did not add one report"
     done
+
+    # Booting an ISO as it is does not depend on where its kernel lives.
+    iso "$copy/elsewhere.iso" /other
+    leftovers
+    qa "$copy/elsewhere.iso" || fault 'an ISO with its kernel elsewhere was not booted as supplied'
+    grep -qs 'kernel sha256: not recorded' "$copy"/build/qa/qemu/*/summary.txt || fault 'the report does not say the kernel is unrecorded'
 
     # An ISO kept among the reports is just an ISO.
     leftovers
