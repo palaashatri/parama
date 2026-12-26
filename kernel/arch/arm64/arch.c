@@ -1,18 +1,18 @@
 #include "parama/arch.h"
 #include "parama/devicetree.h"
 #include "parama/serial.h"
+#include "pl011.h"
 #include <stddef.h>
 #include <stdint.h>
 void arm64_fault(uint64_t esr, uint64_t far, uint64_t elr, uint64_t slot);
 bool arm64_can_read32(uint64_t address); /* entry.S */
+bool arm64_can_write32(uint64_t address, uint32_t value); /* entry.S */
 
 static inline uint64_t read_tcr_el1(void) { uint64_t v; __asm__ volatile ("mrs %0, tcr_el1" : "=r"(v)); return v; }
 static inline uint64_t read_mair_el1(void) { uint64_t v; __asm__ volatile ("mrs %0, mair_el1" : "=r"(v)); return v; }
 static inline uint64_t read_current_el(void) { uint64_t v; __asm__ volatile ("mrs %0, CurrentEL" : "=r"(v)); return v; }
 
-/* PL011 registers, as 32-bit word indexes. */
-enum { UART_DR = 0x00 / 4, UART_FR = 0x18 / 4, UART_LCRH = 0x2c / 4, UART_CR = 0x30 / 4, UART_IMSC = 0x38 / 4 };
-static volatile uint32_t *uart; /* null until a console is mapped */
+static uint64_t uart; /* address of the port; 0 until a console is running */
 
 /* Maps one 4 KiB device page at its own physical address in the lower half,
  * which Limine leaves unused. The bootloader maps RAM but not devices. This
@@ -49,22 +49,19 @@ bool arch_console_init(const arch_boot_info_t *boot) {
 #ifdef PARAMA_FAULT_TEST
     /* Prove that a failed read comes back: if not, this build prints nothing. */
     if (arm64_can_read32(UINT64_C(0x0000dead00000000))) return false;
+    if (arm64_can_write32(UINT64_C(0x0000dead00000000), 0)) return false; /* likewise a write */
 #endif
-    volatile uint32_t *port = (volatile uint32_t *)(uintptr_t)base;
-    if (!arm64_can_read32(base + UART_FR * 4)) return false; /* named, but not reachable */
-    port[UART_CR] = 0;
-    port[UART_IMSC] = 0;       /* no interrupts */
-    port[UART_LCRH] = 0x70;    /* 8N1, FIFO on; keep the firmware's speed */
-    port[UART_CR] = 0x301;     /* enable, transmit, receive */
-    uart = port;
+    if (!arm64_can_read32(base + PL011_FR)) return false; /* named, but not reachable */
+    if (!pl011_start(base, arm64_can_write32)) return false;
+    uart = base;
     return true;
 }
 void arch_console_putc(char ch) {
-    if (uart == NULL) return;
+    if (uart == 0) return;
     /* Bounded polling: never wedge the kernel if the port stops responding. */
     for (uint32_t spins = 0; spins < 1000000u; ++spins) {
-        if ((uart[UART_FR] & 0x20u) == 0) {
-            uart[UART_DR] = (uint8_t)ch;
+        if ((*(volatile uint32_t *)(uintptr_t)(uart + PL011_FR) & 0x20u) == 0) {
+            if (!arm64_can_write32(uart + PL011_DR, (uint8_t)ch)) uart = 0;
             return;
         }
     }

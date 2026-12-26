@@ -30,16 +30,19 @@ fault_vectors:
 .set slot, slot + 1
 .endr
 fault_entry:
-    /* A synchronous fault on the guarded read below is an answer, not a crash. */
-    mrs     x2, elr_el1
-    adrp    x0, guarded_read
-    add     x0, x0, :lo12:guarded_read
-    cmp     x2, x0
-    b.ne    fault_report
+    /* A synchronous fault on a guarded access below is an answer, not a crash. */
     tst     x3, #3
     b.ne    fault_report
-    adrp    x0, guarded_read_failed
-    add     x0, x0, :lo12:guarded_read_failed
+    mrs     x2, elr_el1
+    adr     x0, guarded_read
+    cmp     x2, x0
+    adr     x0, guarded_read_failed
+    b.eq    fault_return
+    adr     x0, guarded_write
+    cmp     x2, x0
+    adr     x0, guarded_write_failed
+    b.ne    fault_report
+fault_return:
     msr     elr_el1, x0
     eret
 fault_report:
@@ -62,6 +65,18 @@ guarded_read:
     mov     w0, #1
     ret
 guarded_read_failed:
+    mov     w0, #0
+    ret
+
+/* bool arm64_can_write32(uint64_t address, uint32_t value): the same for a write. */
+.global arm64_can_write32
+arm64_can_write32:
+guarded_write:
+    str     w1, [x0]
+    dsb     sy
+    mov     w0, #1
+    ret
+guarded_write_failed:
     mov     w0, #0
     ret
 
