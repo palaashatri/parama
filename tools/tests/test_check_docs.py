@@ -10,9 +10,9 @@ CHECKER = pathlib.Path(__file__).with_name('check_docs.py')
 bad = []
 
 
-def case(what, ok, page='', index='[Security](security.md)', security='# Security\n'):
+def case(what, ok, page='', index='[Security](security.md)', security='# Security\n', linked_out=None):
     """One tree: docs/page.md holds `page`, the index lists it and `index`."""
-    with tempfile.TemporaryDirectory() as tree:
+    with tempfile.TemporaryDirectory() as tree, tempfile.TemporaryDirectory() as outside:
         root = pathlib.Path(tree)
         for name in ('tools/tests', 'docs'):
             (root / name).mkdir(parents=True)
@@ -21,6 +21,10 @@ def case(what, ok, page='', index='[Security](security.md)', security='# Securit
                            ('docs/security.md', security),
                            ('docs/README.md', f'[Page](page.md)\n\n{index}\n')):
             (root / name).write_text(text, encoding='utf-8')
+        if linked_out is not None:  # README.md becomes a link to a file outside the tree.
+            (pathlib.Path(outside) / 'R.md').write_text(linked_out, encoding='utf-8')
+            (root / 'README.md').unlink()
+            (root / 'README.md').symlink_to(pathlib.Path(outside) / 'R.md')
         run = subprocess.run([sys.executable, str(root / 'tools/tests/check_docs.py')],
                              capture_output=True, text=True)
         # A crash also exits 1, so a failure must be the checker's own verdict.
@@ -60,6 +64,11 @@ case('a broken image', False, '![a](missing.png)\n')
 case('a link in a table', False, '| a |\n|---|\n| [a](missing.md) |\n')
 case('a link out of the repository', False, '[a](../../../../../../etc/hostname)\n')
 case('an address with a capital scheme', True, '[a](HTTPS://example.com/x)\n')
+case('an encoded # is part of the file name', False, '[a](security.md%23security)\n')
+case('an encoded space in a file name', True, '[a](/docs/security%2Emd)\n')
+case('an encoded anchor', True, '[a](security.md#%73ecurity)\n')
+case('an empty link', True, '[a]()\n![b]()\n')
+case('a page that is a link out of the repository', False, linked_out='# R\n\n[a](#r)\n')
 
 for line in bad:
     print(f'[DOCS-TEST][FAIL] {line}', file=sys.stderr)
