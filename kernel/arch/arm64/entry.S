@@ -87,13 +87,15 @@ fault_report:
     mov     x29, xzr
     b       arm64_fault
 
-/* bool arm64_can_read32(uint64_t address): false if the read faults. An access
- * error that hardware reports late, as an SError, is not caught. */
-.global arm64_can_read32
-arm64_can_read32:
+/* bool arm64_read32(uint64_t address, uint32_t *value): false, with *value left
+ * alone, if the read faults. An access error that hardware reports late, as an
+ * SError, is not caught. */
+.global arm64_read32
+arm64_read32:
 guarded_read:
-    ldr     w1, [x0]
+    ldr     w2, [x0]
     dsb     sy
+    str     w2, [x1]
     mov     w0, #1
     ret
 guarded_read_failed:
