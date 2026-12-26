@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Fails unless every workflow step that uploads boot reports also picks up the
-files of an unfinished run. Usage: check_uploads.py <workflow>..."""
+"""Fails unless every workflow step that uploads boot reports picks up the files
+of a run, each of which has a folder of its own. Usage: check_uploads.py <workflow>..."""
 import pathlib
 import re
 import sys
@@ -21,7 +21,7 @@ for name in sys.argv[1:]:
         steps += 1
         report = "qemu-arm64" if any("qemu-arm64" in p for p in patterns) else "qemu"
         for tail in ("default/run-01.com1.log", "default/run-01.png", "summary.txt"):
-            path = f"build/qa/{report}.next.abc123/{tail}"
+            path = f"build/qa/{report}/20260101T000000Z.abc123/{tail}"
             if not any(covers(p, path) for p in patterns):
                 bad.append(f"{name}: nothing uploads {path}")
 if bad or not steps:
