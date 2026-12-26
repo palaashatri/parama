@@ -106,12 +106,63 @@ SHIM
     for added in mine 'default/mine'; do
         last_report
         qa && qa || fault 'two runs in a row failed'
+        ! compgen -G "$copy/build/qa/qemu.old*" >/dev/null || fault 'a second run left the first report behind'
         echo 'mine' > "$copy/build/qa/qemu/$added"
         status=0
         qa || status=$?
         [[ $status -eq 2 && "$(cat "$copy/build/qa/qemu/$added" 2>/dev/null)" == 'mine' ]] \
             || fault "a file added to the report as $added was not left alone (exit $status)"
     done
+
+    # A list that cannot be compared vouches for nothing.
+    mkdir -p "$copy/failing-grep" "$copy/meddling-mv"
+    cat > "$copy/failing-grep/grep" <<SHIM
+#!/bin/sh
+case "\$*" in *-Fxv*) exit 2 ;; esac
+exec $(command -v grep) "\$@"
+SHIM
+    chmod +x "$copy/failing-grep/grep"
+    last_report
+    echo 'mine' > "$copy/build/qa/qemu/mine"
+    status=0
+    PATH="$copy/failing-grep:$copy/bin:$PATH" bash "$copy/tools/scripts/run_qemu_qa.sh" >"$copy/qa.log" 2>&1 || status=$?
+    [[ $status -eq 2 && -f "$copy/build/qa/qemu/mine" ]] || fault "a report whose list could not be checked was replaced (exit $status)"
+
+    # What someone else does while the report is being replaced. The stand-in acts
+    # just after (MEDDLE=recreate) or just before (MEDDLE=add) the old one moves.
+    cat > "$copy/meddling-mv/mv" <<SHIM
+#!/bin/sh
+for last; do :; done
+case "\$last" in
+*/qemu.old.*/report)
+    [ "\$MEDDLE" != add ] || echo mine > "$copy/build/qa/qemu/mine"
+    if [ "\$MEDDLE" = link ]; then
+        rm -rf "$copy/build/qa/qemu/default" && ln -s "$copy/outside" "$copy/build/qa/qemu/default"
+    fi
+    $(command -v mv) "\$@" || exit
+    [ "\$MEDDLE" != recreate ] || { mkdir -p "$copy/build/qa/qemu" && echo mine > "$copy/build/qa/qemu/mine"; }
+    exit 0 ;;
+esac
+exec $(command -v mv) "\$@"
+SHIM
+    chmod +x "$copy/meddling-mv/mv"
+    meddled() { PATH="$copy/meddling-mv:$copy/bin:$PATH" MEDDLE="$1" bash "$copy/tools/scripts/run_qemu_qa.sh" >"$copy/qa.log" 2>&1; }
+    last_report
+    meddled add || fault 'a run with a file added late failed'
+    compgen -G "$copy/build/qa/qemu.old.*/report/mine" >/dev/null || fault 'a file added while the report was replaced was removed'
+    last_report
+    mkdir -p "$copy/outside"
+    echo 'mine' > "$copy/outside/run-01.com1.log"
+    qa || fault 'a run with passing boots failed'
+    printf './default/run-01.com1.log\n' >> "$copy/build/qa/qemu/report-files.txt"
+    echo 'log' > "$copy/build/qa/qemu/default/run-01.com1.log"
+    meddled link || fault 'a run with a folder turned into a link failed'
+    [[ -f "$copy/outside/run-01.com1.log" ]] || fault 'deleting the old report followed a link out of it'
+    last_report
+    status=0
+    meddled recreate || status=$?
+    [[ $status -ne 0 ]] && kept || fault "a report that could not be put in place counted as published (exit $status)"
+    ! compgen -G "$copy/build/qa/qemu/qemu.next*" >/dev/null || fault 'the new report was put inside another folder'
 
     # A folder the run did not make is not its to remove, whatever its name.
     last_report
