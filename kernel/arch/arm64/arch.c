@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 void arm64_fault(uint64_t esr, uint64_t far, uint64_t elr, uint64_t slot);
-bool arm64_can_read32(uint64_t address); /* entry.S */
+bool arm64_read32(uint64_t address, uint32_t *value); /* entry.S */
 bool arm64_can_write32(uint64_t address, uint32_t value); /* entry.S */
 
 static inline uint64_t read_tcr_el1(void) { uint64_t v; __asm__ volatile ("mrs %0, tcr_el1" : "=r"(v)); return v; }
@@ -48,23 +48,18 @@ bool arch_console_init(const arch_boot_info_t *boot) {
     if (!map_device_page(boot, base & ~UINT64_C(4095))) return false;
 #ifdef PARAMA_FAULT_TEST
     /* Prove that a failed read comes back: if not, this build prints nothing. */
-    if (arm64_can_read32(UINT64_C(0x0000dead00000000))) return false;
+    uint32_t unused;
+    if (arm64_read32(UINT64_C(0x0000dead00000000), &unused)) return false;
     if (arm64_can_write32(UINT64_C(0x0000dead00000000), 0)) return false; /* likewise a write */
 #endif
-    if (!arm64_can_read32(base + PL011_FR)) return false; /* named, but not reachable */
+    uint32_t flags;
+    if (!arm64_read32(base + PL011_FR, &flags)) return false; /* named, but not reachable */
     if (!pl011_start(base, arm64_can_write32)) return false;
     uart = base;
     return true;
 }
 void arch_console_putc(char ch) {
-    if (uart == 0) return;
-    /* Bounded polling: never wedge the kernel if the port stops responding. */
-    for (uint32_t spins = 0; spins < 1000000u; ++spins) {
-        if ((*(volatile uint32_t *)(uintptr_t)(uart + PL011_FR) & 0x20u) == 0) {
-            if (!arm64_can_write32(uart + PL011_DR, (uint8_t)ch)) uart = 0;
-            return;
-        }
-    }
+    if (uart != 0 && !pl011_put(uart, ch, arm64_read32, arm64_can_write32)) uart = 0;
 }
 const char *arch_description(void) {
     return ((read_current_el() >> 2) & 3u) == 2 ? "ARM64, EL2" : "ARM64, EL1";
