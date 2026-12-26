@@ -11,6 +11,7 @@ The plan is a phone with a Start screen of live tiles that becomes a desktop whe
 On Ubuntu 24.04, or Ubuntu under WSL2 on Windows:
 
 ```bash
+sudo apt-get update
 sudo apt-get install -y clang lld libclang-rt-dev cmake ninja-build curl xorriso \
   build-essential python3 python3-markdown-it qemu-system-x86 ovmf
 bash tools/scripts/build.sh
