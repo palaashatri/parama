@@ -26,6 +26,8 @@ static uint64_t uart_phys;
 static bool map_device_page(const arch_boot_info_t *boot, uint64_t phys) {
     if (boot->frames == NULL || (phys & 4095u) != 0 || phys >= (UINT64_C(1) << 48)) return false;
     uint64_t tcr = read_tcr_el1();
+    /* The Limine protocol hands AArch64 over with 4 KiB tables and offers no other
+     * size, so these are the only ones handled here. */
     if ((tcr & 0x3fu) != 16u || ((tcr >> 14) & 3u) != 0) return false; /* not 4 levels of 4 KiB tables */
     /* The console is optional and startup is not: leave it the frame it needs. */
     if (boot->frames->free_pages < 4 + ARCH_BOOT_FRAMES_RESERVED) return false;
