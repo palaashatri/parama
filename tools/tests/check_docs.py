@@ -26,11 +26,12 @@ def parse(path):
 def links(path):
     """The destinations of a page's links: all that are written, and those that show."""
     tokens, references = parse(path)
-    shown = [unquote(child.attrGet('href') or child.attrGet('src'))
+    # Kept encoded: an encoded '#' or ':' belongs to the name, not to the address.
+    shown = [child.attrGet('href' if child.type == 'link_open' else 'src') or ''
              for token in tokens if token.type == 'inline'
              for child in token.children if child.type in ('link_open', 'image')]
     # A definition nothing uses renders as nothing, but must still point somewhere.
-    return shown + [unquote(r['href']) for r in references.values()], shown
+    return shown + [r['href'] for r in references.values()], shown
 
 
 def resolve(page, name):
@@ -61,11 +62,16 @@ def anchors(path):
     return found
 
 
+# Before any page is read: a page that is a link to elsewhere is not ours to read.
+for page in PAGES:
+    if not page.resolve().is_relative_to(ROOT):
+        sys.exit(f'[DOCS][FAIL] {page.relative_to(ROOT)} points out of the repository')
+
 for page in PAGES:
     for target in links(page)[0]:
         if external(target):
             continue
-        name, _, anchor = target.partition('#')
+        name, anchor = (unquote(part) for part in target.partition('#')[::2])
         linked = resolve(page, name)
         # Only the checkout decides the result, not what else this machine holds.
         if not linked.is_relative_to(ROOT):
@@ -76,7 +82,7 @@ for page in PAGES:
             problems.append(f'{page.relative_to(ROOT)}: no heading for {target}')
 
 index = ROOT / 'docs/README.md'
-listed = {resolve(index, t.partition('#')[0]) for t in links(index)[1] if not external(t)}
+listed = {resolve(index, unquote(t.partition('#')[0])) for t in links(index)[1] if not external(t)}
 for page in (ROOT / 'docs').glob('*.md'):
     if page.name != 'README.md' and page.resolve() not in listed:
         problems.append(f'docs/README.md does not list {page.name}')

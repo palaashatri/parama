@@ -52,6 +52,9 @@ bash tools/scripts/build.sh arm64      # ARM64: build/arm64/
 bash tools/scripts/check.sh            # unit tests and checks on whatever was built
 ```
 
+`check.sh` also checks the documentation, which CI requires. The nightly workflow sets
+`PARAMA_SKIP_DOCS=1`, so a broken link cannot hold back an ISO.
+
 Each build also makes a second kernel that crashes on purpose, under `build/<CPU>-fault/`.
 The boot test boots it once for each kind of bad access, picked by the boot command
 line: reading nothing, writing its own code (directly and through the direct map),
