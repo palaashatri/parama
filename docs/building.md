@@ -77,8 +77,9 @@ it never tests files from two builds. The boots themselves do not hold up a buil
 A boot run replaces the last report only once it has finished: one that is refused or
 stops early leaves it, and keeps its own logs in `build/qa/qemu.next.*/`
 (`qemu-arm64.next.*/` for ARM64). If it stops while the new report is being put in
-place, the old one is in `qemu.old` (`qemu-arm64.old`). An ISO kept inside the report
-folders is refused.
+place, the old one is in `qemu.old.*/report` (`qemu-arm64.old.*/report`). An ISO found
+through the report folder is refused, and an ISO given by hand must be built from the
+same revision as the scripts.
 
 ## Windows and virtual machine rules
 
