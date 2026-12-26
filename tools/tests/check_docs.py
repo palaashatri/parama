@@ -4,41 +4,33 @@ page is listed in docs/README.md, and AGENTS.md stays a short instruction file."
 import re
 import sys
 from pathlib import Path
+from urllib.parse import unquote
+
+try:
+    from markdown_it import MarkdownIt
+except ImportError:
+    sys.exit('[DOCS][FAIL] needs the Markdown parser: sudo apt-get install python3-markdown-it')
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = [ROOT / 'README.md', ROOT / 'AGENTS.md', *sorted((ROOT / 'docs').glob('*.md'))]
 problems = []
 
 
-def prose(path):
-    """The page without what Markdown does not render: fenced blocks and comments."""
-    kept, fence = [], ''
-    for line in path.read_text(encoding='utf-8').splitlines():
-        mark = re.match(r' {0,3}(`{3,}|~{3,})(.*)$', line)
-        if not fence:
-            if mark and not (mark[1][0] == '`' and '`' in mark[2]):
-                fence = mark[1]
-            else:
-                kept.append(line)
-        # Only the same character, at least as many and nothing after, closes it.
-        elif mark and mark[1].startswith(fence) and not mark[2].strip():
-            fence = ''
-    return re.sub(r'(?s)<!--.*?-->', '', '\n'.join(kept))
+def parse(path):
+    """The page as CommonMark reads it (with GitHub's tables), and its definitions."""
+    env = {}
+    tokens = MarkdownIt('commonmark').enable('table').parse(path.read_text(encoding='utf-8'), env)
+    return tokens, env.get('references', {})
 
 
 def links(path):
     """The destinations of a page's links: all that are written, and those that show."""
-    text = re.sub(r'(?<!`)(`+)(?!`)(?:(?!\n\n).)+?(?<!`)\1(?!`)', '', prose(path), flags=re.S)
-    title = r'(?:\s+(?:"[^"]*"|\'[^\']*\'|\([^)]*\)))?'
-    inline = re.findall(r'\]\(\s*(<[^>\n]*>|[^)\s]+)' + title + r'\s*\)', text)
-    definition = r'(?m)^ {0,3}\[([^\]\n]+)\]:[ \t]*(<[^>\n]*>|\S+).*$'
-    defined = {label.lower(): target for label, target in re.findall(definition, text)}
-    body = re.sub(definition, '', text)
-    used = [(second or first).lower() for first, second in re.findall(r'\[([^\]]+)\]\[([^\]]*)\]', body)]
-    used += [label.lower() for label in re.findall(r'\[([^\]]+)\](?![\[(])', body)]
-    written = [t.strip('<>') for t in inline + list(defined.values())]
-    shown = [t.strip('<>') for t in inline + [defined[u] for u in used if u in defined]]
-    return written, shown
+    tokens, references = parse(path)
+    shown = [unquote(child.attrGet('href') or child.attrGet('src'))
+             for token in tokens if token.type == 'inline'
+             for child in token.children if child.type in ('link_open', 'image')]
+    # A definition nothing uses renders as nothing, but must still point somewhere.
+    return shown + [unquote(r['href']) for r in references.values()], shown
 
 
 def resolve(page, name):
@@ -48,32 +40,43 @@ def resolve(page, name):
     return (ROOT / name.lstrip('/') if name.startswith('/') else page.parent / name).resolve()
 
 
+def external(target):
+    return re.match(r'[A-Za-z][A-Za-z0-9+.-]*:', target)
+
+
 def anchors(path):
     """The anchors GitHub gives the headings: a repeat gets -1, -2 and so on."""
-    found = set()
-    for heading in re.findall(r'(?m)^#+ (.+)$', prose(path)):
+    found, tokens = set(), parse(path)[0]
+    for number, token in enumerate(tokens):
+        if token.type != 'heading_open':
+            continue
+        heading = ''.join(c.content for c in tokens[number + 1].children
+                          if c.type in ('text', 'code_inline'))
         base = re.sub(r'\s', '-', re.sub(r'[^\w\s-]', '', heading.lower()).strip())
-        slug, number = base, 0
+        slug, repeat = base, 0
         while slug in found:
-            number += 1
-            slug = f'{base}-{number}'
+            repeat += 1
+            slug = f'{base}-{repeat}'
         found.add(slug)
     return found
 
 
 for page in PAGES:
     for target in links(page)[0]:
-        if re.match(r'[a-z]+:', target):
+        if external(target):
             continue
         name, _, anchor = target.partition('#')
         linked = resolve(page, name)
-        if not linked.exists():
+        # Only the checkout decides the result, not what else this machine holds.
+        if not linked.is_relative_to(ROOT):
+            problems.append(f'{page.relative_to(ROOT)}: link leaves the repository: {target}')
+        elif not linked.exists():
             problems.append(f'{page.relative_to(ROOT)}: broken link {target}')
         elif anchor and anchor not in anchors(linked):
             problems.append(f'{page.relative_to(ROOT)}: no heading for {target}')
 
 index = ROOT / 'docs/README.md'
-listed = {resolve(index, t.partition('#')[0]) for t in links(index)[1] if not re.match(r'[a-z]+:', t)}
+listed = {resolve(index, t.partition('#')[0]) for t in links(index)[1] if not external(t)}
 for page in (ROOT / 'docs').glob('*.md'):
     if page.name != 'README.md' and page.resolve() not in listed:
         problems.append(f'docs/README.md does not list {page.name}')
