@@ -61,7 +61,8 @@ bool arch_console_init(const arch_boot_info_t *boot) {
     return true;
 }
 void arch_console_putc(char ch) {
-    if (uart != 0 && !pl011_put(uart, ch, arm64_read32, arm64_can_write32)) uart = 0;
+    static bool stalled;
+    if (uart != 0 && !pl011_put(uart, ch, arm64_read32, arm64_can_write32, &stalled)) uart = 0;
 }
 const char *arch_description(void) {
     return ((read_current_el() >> 2) & 3u) == 2 ? "ARM64, EL2" : "ARM64, EL1";
