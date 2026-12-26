@@ -22,9 +22,9 @@
 # logs in qemu.next.*/ (qemu-arm64.next.*/). An ISO found through the report
 # folder is refused, since that folder is replaced. So is a report folder holding
 # anything a run did not write (report-files.txt lists what it wrote): move it
-# away. An ISO given by hand must be built from this checkout's revision: older
-# kernels lack what is looked for. Check an older one with its own revision's
-# copy of this script (git worktree add <folder> <revision>).
+# away. Only listed files are ever deleted. An ISO given by hand must be built from
+# this checkout's revision: older kernels lack what is looked for. Check an older
+# one with its own revision's copy of this script (git worktree add <folder> <rev>).
 # build/qemu-com1.log is the last x86_64 log (CI artifact).
 # One run per CPU at a time in a checkout; a second one is refused. A run waits for
 # a build in progress, and builds wait while it takes its copies.
@@ -141,11 +141,34 @@ if [[ "$ARCH" == arm64 ]]; then
     CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2" "fault|$FAULT_ISO||--expect-fault")
 fi
 
-# Publishing deletes the last report, so it may hold only what a run put there.
+# Publishing replaces the last report, so it may hold only what a run put there.
+# Anything that stops that being checked counts against it.
+list_report() { # <folder>: what is in it, folders marked with a trailing slash
+    (cd "$1" && find . -mindepth 1 \( -type d -printf '%p/\n' -o -print \))
+}
 only_ours() {
     [[ -e "$REPORT" || -L "$REPORT" ]] || return 0
     [[ -d "$REPORT" && ! -L "$REPORT" && -f "$REPORT/report-files.txt" ]] || return 1
-    [[ -z "$(cd "$REPORT" && find . -mindepth 1 | grep -Fxv -f report-files.txt)" ]]
+    local found status=0
+    found="$(list_report "$REPORT")" || return 1
+    grep -Fxv -f "$REPORT/report-files.txt" <<< "$found" >/dev/null || status=$?
+    [[ $status -eq 1 ]] # nothing unlisted; 0 is something unlisted, more is an error
+}
+# Deletes what a report's own list names, never a whole folder: anything added to
+# it, at any time, stays behind.
+remove_listed() { # <report folder>
+    local dir="$1" list entry top
+    [[ -d $dir && ! -L $dir ]] && list="$(LC_ALL=C sort -r "$dir/report-files.txt")" || return 0
+    top="$(realpath -- "$dir")"
+    while IFS= read -r entry; do # reverse order: a folder's files before the folder
+        [[ $entry == ./* && $entry != */../* ]] || continue
+        [[ "$(realpath -m -- "$(dirname -- "$dir/$entry")")/" == "$top"/* ]] || continue
+        if [[ $entry == */ ]]; then
+            rmdir -- "$dir/$entry" 2>/dev/null || :
+        elif [[ ! -d "$dir/$entry" || -L "$dir/$entry" ]]; then
+            rm -f -- "$dir/$entry"
+        fi
+    done <<< "$list"
 }
 only_ours || {
     echo "[QEMU][ERROR] $REPORT holds files this runner did not write; move it elsewhere first" >&2; exit 2; }
@@ -191,21 +214,21 @@ done
 [[ "$ARCH" == x86_64 && -n "$last_log" && -f "$last_log" ]] && cp "$last_log" "$ROOT/build/qemu-com1.log"
 
 # The new report is complete: list what is in it and put it in place. The old one
-# waits in a folder made here, and is removed only if it still holds nothing else.
+# waits in a folder made here while that happens.
 : > "$QA/report-files.txt"
-(cd "$QA" && find . -mindepth 1 > report-files.txt)
-keep=0
-only_ours || keep=1
+list_report "$QA" > "$QA/report-files.txt"
 spare=""
 if [[ -e "$REPORT" ]]; then
     spare="$(mktemp -d "$REPORT.old.XXXXXX")"
     mv -- "$REPORT" "$spare/report"
 fi
-mv -- "$QA" "$REPORT"
-if [[ -n "$spare" && $keep -eq 0 ]]; then
-    rm -rf -- "$spare"
-elif [[ -n "$spare" ]]; then
-    echo "[QEMU] Files were added to the last report during the run; it is kept in $spare/report" >&2
+# -T: onto that very path, never inside a folder someone has since made there.
+mv -T -- "$QA" "$REPORT" || {
+    echo "[QEMU][ERROR] Could not put the report at $REPORT; it is in $QA" >&2; exit 2; }
+if [[ -n "$spare" ]]; then
+    remove_listed "$spare/report"
+    rmdir -- "$spare/report" "$spare" 2>/dev/null ||
+        echo "[QEMU] Kept what was not part of the last report in $spare/report" >&2
 fi
 QA="$REPORT"
 if [[ $failures -ne 0 ]]; then
