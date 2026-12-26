@@ -69,7 +69,7 @@ chosen against this table.
 
 ## Hardening the kernel and drivers
 
-**Proposed requirements, recorded 2026-10-25. Each applies at the milestone named, and none of them is implemented yet.** They exist because a microkernel's isolation claims are only as strong as the CPU features, DMA confinement and parser safety beneath them.
+**Proposed requirements, recorded 2026-10-25. Each applies at the milestone named; [status.md](status.md) says which are implemented.** They exist because a microkernel's isolation claims are only as strong as the CPU features, DMA confinement and parser safety beneath them.
 
 - **CPU protection features (M2/M3):** enable NX, CR0.WP, SMEP, SMAP and UMIP when the CPU reports them. With SMAP on, user-memory access happens only inside explicit copy-in/copy-out helpers that use `stac`/`clac`. Log at boot which features are active. A missing feature is recorded, never assumed.
 - **Speculative-execution side channels (before any isolation claim on real hardware):** the higher-half kernel is mapped in every user address space ([kernel.md](kernel.md)), so on CPUs affected by Meltdown, user code could read kernel memory. Read `IA32_ARCH_CAPABILITIES`. If the CPU lacks `RDCL_NO`, use separate user and kernel page tables (KPTI-style) or label the isolation claim as not holding on that CPU. Choose and document Spectre v1/v2 mitigations (retpoline or eIBRS/IBRS, plus `lfence` and bounds masking on user-controlled indices) before M10.

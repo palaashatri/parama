@@ -7,12 +7,13 @@ endif()
 # Everything that differs between CPUs is in this block and kernel/arch/<cpu>/.
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   set(ARCH_DIR kernel/arch/x86_64)
-  set(ARCH_SOURCES ${ARCH_DIR}/arch.c)
+  set(ARCH_SOURCES ${ARCH_DIR}/entry.S ${ARCH_DIR}/arch.c ${ARCH_DIR}/paging.c
+    ${ARCH_DIR}/traps.c ${ARCH_DIR}/vectors.S)
   set(ARCH_OPTIONS -mcmodel=kernel -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mno-80387)
 elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
   set(ARCH_DIR kernel/arch/arm64)
-  set(ARCH_SOURCES ${ARCH_DIR}/entry.S ${ARCH_DIR}/arch.c ${ARCH_DIR}/pl011.c
-      kernel/core/devicetree/devicetree.c)
+  set(ARCH_SOURCES ${ARCH_DIR}/entry.S ${ARCH_DIR}/arch.c ${ARCH_DIR}/paging.c
+    ${ARCH_DIR}/pl011.c kernel/core/devicetree/devicetree.c)
   # Strict alignment: device memory and early boot must not see unaligned access.
   set(ARCH_OPTIONS -mgeneral-regs-only -mstrict-align)
 else()
@@ -24,6 +25,8 @@ set(KERNEL_SOURCES
   ${ARCH_SOURCES}
   kernel/core/console/serial.c
   kernel/core/memory/boot_alloc.c
+  kernel/core/memory/frames.c
+  kernel/core/memory/vm.c
   kernel/core/display/boot_display.c
 )
 add_executable(kernel.elf ${KERNEL_SOURCES})
@@ -46,4 +49,5 @@ set_target_properties(kernel.elf PROPERTIES
 )
 if(PARAMA_FAULT_TEST)
   target_compile_definitions(kernel.elf PRIVATE PARAMA_FAULT_TEST=1)
+  target_sources(kernel.elf PRIVATE kernel/core/fault_test.c)
 endif()

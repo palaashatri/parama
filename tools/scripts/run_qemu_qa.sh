@@ -8,11 +8,11 @@
 #   --resolution WxH  also boot an ISO variant requesting this Limine mode;
 #                     repeatable. Fails if the kernel reports a different mode.
 # Always boots ISO (default: that CPU's ISO under build/) at the firmware's default
-# mode. Resolution variants use the ISO's /boot/kernel.elf. The arm64 fault image
-# must have been built together with that file; which file the ISO's boot entry
-# loads is not checked. Each boot is a fresh QEMU process (cold power-on) and must
-# show ordered serial markers, no fatal, and a screendump identical to a host
-# render of the same kernel display code.
+# mode. Resolution variants use the ISO's /boot/kernel.elf. The fault image must
+# have been built together with that file; which file the ISO's boot entry loads
+# is not checked. Each boot is a fresh QEMU process (cold power-on) and must show
+# ordered serial markers, no fatal, and a screendump identical to a host render
+# of the same kernel display code.
 #
 # Evidence: build/qa/qemu/<run>/<config>/run-NN.com1.log and run-NN.png, plus
 # build/qa/qemu/<run>/summary.txt (build/qa/qemu-arm64/ for arm64). <run> is a new
@@ -85,38 +85,52 @@ cp -- "$ISO" "$QA/tested.iso"
 SOURCE_ISO="$ISO"
 ISO="$QA/tested.iso"
 KERNEL="$QA/kernel.elf"
-if xorriso -osirrox on -indev "$ISO" -extract /boot/kernel.elf "$KERNEL" >/dev/null 2>&1 && [[ -s "$KERNEL" ]]; then
-    kernel_sha="$(sha256sum "$KERNEL" | cut -d' ' -f1)"
-    kernel_note="$kernel_sha (taken from the ISO)"
-elif [[ "$ARCH" == x86_64 && ${#RESOLUTIONS[@]} -eq 0 ]]; then
-    # Booted as supplied, the ISO may keep its kernel wherever its boot entry says.
-    kernel_note='not recorded: no /boot/kernel.elf in the ISO'
-else
-    # Resolution variants and the ARM64 fault image are checked against that file.
-    echo "[QEMU][ERROR] No /boot/kernel.elf in $SOURCE_ISO" >&2; exit 2
-fi
+xorriso -osirrox on -indev "$ISO" -extract /boot/kernel.elf "$KERNEL" >/dev/null 2>&1 && [[ -s "$KERNEL" ]] || {
+    echo "[QEMU][ERROR] No /boot/kernel.elf in $SOURCE_ISO" >&2; exit 2; }
+kernel_sha="$(sha256sum "$KERNEL" | cut -d' ' -f1)"
 
 # Configuration list: "label|iso|expected-resolution|extra checks"
-if [[ "$ARCH" == arm64 ]]; then DEFAULT_CHECK="--expect-cpu=ARM64, EL1"; else DEFAULT_CHECK="--expect-cpu=x86-64"; fi
-CONFIGS=("default|$ISO||$DEFAULT_CHECK")
+# The default CPU lacks the newer protections; QEMU's "max" one has them all.
+if [[ "$ARCH" == arm64 ]]; then
+    DEFAULT_CHECK="--expect-cpu=ARM64, EL1"
+    PROTECTIONS="--expect-protections=PXN on, UXN on, WXN on, PAN missing"
+else
+    DEFAULT_CHECK="--expect-cpu=x86-64"
+    PROTECTIONS="--expect-protections=NX on, WP on, SMEP missing, SMAP missing, UMIP missing"
+fi
+CONFIGS=("default|$ISO||$DEFAULT_CHECK|$PROTECTIONS")
 for res in "${RESOLUTIONS[@]}"; do
     variant="$QA/parama-$res.iso"
     bash "$ROOT/tools/scripts/make_iso.sh" --arch "$ARCH" --kernel "$KERNEL" "$variant" "$res" >/dev/null 2>"$QA/make_iso-$res.err" || {
         cat "$QA/make_iso-$res.err" >&2; echo "[QEMU][ERROR] Could not build $res ISO variant" >&2; exit 2; }
     CONFIGS+=("$res|$variant|$res|$DEFAULT_CHECK")
 done
-if [[ "$ARCH" == arm64 ]]; then
-    FAULT_SOURCE="$ROOT/build/arm64-fault/parama.iso"
-    [[ -f "$FAULT_SOURCE" ]] || { echo "[QEMU][ERROR] Missing $FAULT_SOURCE; run build.sh arm64" >&2; exit 2; }
-    FAULT_ISO="$QA/tested-fault.iso"
-    cp -- "$FAULT_SOURCE" "$FAULT_ISO"
-    fault_sha="$(sha256sum "$FAULT_ISO" | cut -d' ' -f1)"
-    PAIR="$ROOT/build/arm64-fault/pair.sha256"
-    if ! grep -qs "^$kernel_sha " "$PAIR" || ! grep -qs "^$fault_sha " "$PAIR"; then
-        echo "[QEMU][ERROR] $FAULT_SOURCE was not built together with the kernel in $SOURCE_ISO; run build.sh arm64" >&2; exit 2
-    fi
-    CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2" "fault|$FAULT_ISO||--expect-fault")
+FAULT_DIR="$ROOT/build/$ARCH-fault"
+FAULT_SOURCE="$FAULT_DIR/parama.iso"
+[[ -f "$FAULT_SOURCE" ]] || { echo "[QEMU][ERROR] Missing $FAULT_SOURCE; run build.sh $ARCH" >&2; exit 2; }
+FAULT_ISO="$QA/tested-fault.iso"
+cp -- "$FAULT_SOURCE" "$FAULT_ISO"
+fault_sha="$(sha256sum "$FAULT_ISO" | cut -d' ' -f1)"
+PAIR="$FAULT_DIR/pair.sha256"
+if ! grep -qs "^$kernel_sha " "$PAIR" || ! grep -qs "^$fault_sha " "$PAIR"; then
+    echo "[QEMU][ERROR] $FAULT_SOURCE was not built together with the kernel in $SOURCE_ISO; run build.sh $ARCH" >&2; exit 2
 fi
+if [[ "$ARCH" == arm64 ]]; then
+    CONFIGS+=("el2|$ISO||--el2|--expect-cpu=ARM64, EL2|--expect-protections=PXN on, UXN on, WXN on, PAN on")
+else
+    CONFIGS+=("max|$ISO||--cpu=max|--expect-protections=NX on, WP on, SMEP on, SMAP on, UMIP on")
+fi
+CONFIGS+=("fault-read|$FAULT_ISO||--expect-fault=read")
+# The other faults are picked by the command line of the same fault test kernel.
+FAULT_KERNEL="$QA/kernel-fault.elf"
+xorriso -osirrox on -indev "$FAULT_ISO" -extract /boot/kernel.elf "$FAULT_KERNEL" >/dev/null 2>&1 && [[ -s "$FAULT_KERNEL" ]] || {
+    echo "[QEMU][ERROR] No /boot/kernel.elf in $FAULT_SOURCE" >&2; exit 2; }
+for kind in write alias run stack stale; do
+    bash "$ROOT/tools/scripts/make_iso.sh" --arch "$ARCH" --kernel "$FAULT_KERNEL" --cmdline "fault=$kind" \
+        "$QA/fault-$kind.iso" >/dev/null 2>"$QA/make_iso-$kind.err" || {
+        cat "$QA/make_iso-$kind.err" >&2; echo "[QEMU][ERROR] Could not build the $kind fault ISO" >&2; exit 2; }
+    CONFIGS+=("fault-$kind|$QA/fault-$kind.iso||--expect-fault=$kind")
+done
 
 exec 8>&- # every file to be booted is now under $QA
 
@@ -124,9 +138,9 @@ trap - EXIT # from here on there are logs worth keeping
 
 {
     echo "PARAMA QEMU boot QA, $ARCH ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
-    echo "kernel sha256: $kernel_note"
+    echo "kernel sha256: $kernel_sha (taken from the ISO)"
     echo "iso sha256:    $(sha256sum "$ISO" | cut -d' ' -f1)"
-    [[ "$ARCH" != arm64 ]] || echo "fault iso:     $fault_sha (built with /boot/kernel.elf; boot entry not checked)"
+    echo "fault iso:     $fault_sha (built with /boot/kernel.elf; boot entry not checked)"
     echo "firmware:      $firmware"
     echo "emulator:      $("$EMULATOR" --version | head -1)"
     echo "runs per configuration: $RUNS"

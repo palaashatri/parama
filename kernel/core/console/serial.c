@@ -16,6 +16,9 @@ void serial_hex64(uint64_t value) {
     serial_write("0x");
     for (int i = 15; i >= 0; --i) serial_putc(digits[(value >> (i * 4)) & 15u]);
 }
+void serial_register(const char *name, uint64_t value) {
+    serial_write(" "); serial_write(name); serial_write(" "); serial_hex64(value);
+}
 void serial_dec64(uint64_t value) {
     char buf[20];
     unsigned used = 0;

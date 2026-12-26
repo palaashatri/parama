@@ -15,7 +15,12 @@ typedef struct {
     boot_range_t ranges[BOOT_ALLOC_MAX_RANGES];
     uint64_t count;
     uint64_t free_pages;
+    uint64_t page_size;
 } boot_allocator_t;
-bool boot_allocator_init(boot_allocator_t *alloc, const struct limine_memmap_response *map);
+/* page_size is a power of two, at least 4096. Fails if a usable entry shares any
+ * memory with another entry. */
+bool boot_allocator_init(boot_allocator_t *alloc, const struct limine_memmap_response *map, uint64_t page_size);
 bool boot_alloc_frame(boot_allocator_t *alloc, uint64_t *physical_address);
+/* That many frames next to each other. */
+bool boot_alloc_contiguous(boot_allocator_t *alloc, uint64_t pages, uint64_t *physical_address);
 #endif

@@ -48,12 +48,17 @@ inspection is still necessary, and **no user-level graphics/input is claimed**.
 
 ```bash
 bash tools/scripts/build.sh            # x86-64: build/kernel.elf, build/parama.iso
-bash tools/scripts/build.sh arm64      # ARM64: build/arm64/, plus a kernel that crashes on purpose
+bash tools/scripts/build.sh arm64      # ARM64: build/arm64/
 bash tools/scripts/check.sh            # unit tests and checks on whatever was built
 ```
 
 `check.sh` checks the documentation and the workflows last, and CI requires both. The
 nightly workflow sets `PARAMA_SKIP_REPO_CHECKS=1`, so neither can hold back an ISO.
+
+Each build also makes a second kernel that crashes on purpose, under `build/<CPU>-fault/`.
+The boot test boots it once for each kind of bad access, picked by the boot command
+line: reading nothing, writing its own code (directly and through the direct map),
+running data, overflowing its stack, and using a page after unmapping it.
 
 Boot tests need QEMU and its firmware: `qemu-system-x86 ovmf` for x86-64,
 `qemu-system-arm qemu-efi-aarch64` for ARM64.
@@ -67,11 +72,12 @@ bash tools/scripts/run_qemu_qa.sh --arch arm64 --runs 10 \
 ```
 
 Each boot is a fresh QEMU process. It must show the serial markers in order with no
-fatal error (the ARM64 fault-test boot below instead reports the one it causes), report
-the screen mode that was asked for (Limine silently falls back when a mode is
-unavailable, so a mismatch fails), and match a host render of the same display code
-pixel for pixel. The ARM64 gate also starts at EL2, and checks that a deliberate bad
-read is caught and described. Logs, screenshots and a summary are kept under `build/qa/`.
+fatal error (the fault-test boot below instead reports the one it causes), report the
+screen mode that was asked for (Limine silently falls back when a mode is unavailable,
+so a mismatch fails), and match a host render of the same display code pixel for pixel.
+Both gates check that a deliberate bad read is caught and described, with its address
+and registers, and the ARM64 gate also starts at EL2. Logs, screenshots and a summary
+are kept under `build/qa/`.
 The firmware offers no mode below 640x480, so `320x200` is covered only by a unit test.
 
 CI runs both gates on every pull request with three boots per mode, and ten on `main`.

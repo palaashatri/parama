@@ -75,7 +75,14 @@ iso "$copy/build/parama.iso" /other
 refused x86_64 'No /boot/kernel.elf' --resolution 800x600
 # The rest goes as far as booting, so it needs QEMU. A stand-in for the boot
 # check answers at once: nothing is really booted.
-if ! grep -qE 'Missing prerequisite|No UEFI firmware' "$copy/qa.log"; then
+if grep -qE 'Missing prerequisite|No UEFI firmware' "$copy/qa.log"; then
+    : # said above: no QEMU or firmware
+elif [[ ! -f "$ROOT/build/limine-binary/limine" ]]; then
+    echo '[QA-REPORT][SKIP] runs that reach booting: no Limine yet; run build.sh'
+else
+    # Far enough into a run to build boot images, which takes these.
+    cp -r -- "$ROOT/boot" "$copy/"
+    cp -r -- "$ROOT/build/limine-binary" "$copy/build/"
     mkdir -p "$copy/bin"
     cat > "$copy/bin/python3" <<'SHIM'
 #!/bin/sh
@@ -85,6 +92,9 @@ echo '[QEMU][PASS] stand-in'
 SHIM
     chmod +x "$copy/bin/python3"
     iso "$copy/build/parama.iso" /boot/kernel.elf
+    # And a fault image recorded as built together with the kernel in it.
+    iso "$copy/build/x86_64-fault/parama.iso" /boot/kernel.elf
+    sha256sum "$copy/file" "$copy/build/x86_64-fault/parama.iso" > "$copy/build/x86_64-fault/pair.sha256"
     qa() { PATH="$copy/bin:$PATH" bash "$copy/tools/scripts/run_qemu_qa.sh" "$@" >"$copy/qa.log" 2>&1; }
     reports() { grep -ls '1/1 boots passed' "$copy"/build/qa/qemu/*/summary.txt | wc -l; }
 
@@ -97,11 +107,9 @@ SHIM
         [[ $(reports) -eq $n ]] || fault "run $n did not add one report"
     done
 
-    # Booting an ISO as it is does not depend on where its kernel lives.
+    # The fault image is paired with the ISO's kernel, so even a default run needs it.
     iso "$copy/elsewhere.iso" /other
-    leftovers
-    qa "$copy/elsewhere.iso" || fault 'an ISO with its kernel elsewhere was not booted as supplied'
-    grep -qs 'kernel sha256: not recorded' "$copy"/build/qa/qemu/*/summary.txt || fault 'the report does not say the kernel is unrecorded'
+    refused x86_64 'No /boot/kernel.elf' "$copy/elsewhere.iso"
 
     # An ISO kept among the reports is just an ISO.
     leftovers
@@ -124,6 +132,6 @@ fi
 if [[ $checked -eq 0 ]]; then
     echo '[QA-REPORT][SKIP] no QEMU or firmware for either CPU; nothing was checked'
 elif [[ $failed -eq 0 ]]; then
-    echo "[QA-REPORT][PASS] a boot run leaves everything that was there as it was ($checked CPUs)"
+    echo "[QA-REPORT][PASS] a boot run leaves everything that was there as it was ($checked refusals checked)"
 fi
 exit $failed
