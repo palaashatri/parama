@@ -10,12 +10,12 @@ cross-compilation and ISO packaging tools. Avoid mounting the ISO through WSL
 VirtualBox; use the Windows `VBoxManage.exe` wrapper.
 
 In Ubuntu/WSL2, install dependencies (a supported LLVM Clang/LLD toolchain,
-CMake >=3.28, Ninja, curl, tar, xorriso, GCC/make, Python 3):
+CMake >=3.28, Ninja, curl, tar, xorriso, GCC/make, Python 3 with markdown-it for the documentation check):
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y clang lld libclang-rt-dev cmake ninja-build curl xorriso \
-  build-essential python3
+  build-essential python3 python3-markdown-it
 ```
 
 At the repository root in **Windows PowerShell 7**:

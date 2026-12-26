@@ -23,7 +23,9 @@ def case(what, ok, page='', index='[Security](security.md)', security='# Securit
             (root / name).write_text(text, encoding='utf-8')
         run = subprocess.run([sys.executable, str(root / 'tools/tests/check_docs.py')],
                              capture_output=True, text=True)
-        if (run.returncode == 0) != ok:
+        # A crash also exits 1, so a failure must be the checker's own verdict.
+        crashed = 'Traceback' in run.stderr
+        if run.returncode != (0 if ok else 1) or crashed or (not ok and '[DOCS][FAIL]' not in run.stderr):
             bad.append(f'{what}: expected {"a pass" if ok else "a failure"}\n{run.stderr}')
 
 
@@ -44,6 +46,20 @@ case('a broken link after a fence closes', False, '````\n```\n````\n[a](missing.
 case('a broken link with a title', False, '[a](missing.md "Guide")\n')
 case('a broken reference link', False, '[a][g]\n\n[g]: missing.md\n')
 case('a good reference link', True, '[a][g]\n\n[g]: security.md "Guide"\n')
+case('comment delimiters in code hide nothing', False, 'Use `<!--` to open.\n[a](missing.md)\nUse `-->` to close.\n')
+case('a code span does not join its neighbours', True, '[a]`literal`(missing.md)\n')
+case('a link with a code label', False, '[`a`](missing.md)\n')
+case('the first definition of a label wins', False, '[a][g]\n\n[g]: missing.md\n[g]: security.md\n')
+case('an underlined heading', True, '[a](security.md#setup)\n[b](security.md#more)\n',
+     security='Setup\n=====\n\nMore\n----\n')
+linked = '# Security\n## [Guide](page.md) to `boot`\n'
+case('a heading anchor uses the text of its link', True, '[a](security.md#guide-to-boot)\n', security=linked)
+case('and not the address of its link', False, '[a](security.md#guidepagemd-to-boot)\n', security=linked)
+case('a link in an indented code block', True, 'x\n\n    [a](missing.md)\n')
+case('a broken image', False, '![a](missing.png)\n')
+case('a link in a table', False, '| a |\n|---|\n| [a](missing.md) |\n')
+case('a link out of the repository', False, '[a](../../../../../../etc/hostname)\n')
+case('an address with a capital scheme', True, '[a](HTTPS://example.com/x)\n')
 
 for line in bad:
     print(f'[DOCS-TEST][FAIL] {line}', file=sys.stderr)
