@@ -13,7 +13,7 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
 elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
   set(ARCH_DIR kernel/arch/arm64)
   set(ARCH_SOURCES ${ARCH_DIR}/entry.S ${ARCH_DIR}/arch.c ${ARCH_DIR}/paging.c
-    kernel/core/devicetree/devicetree.c)
+    ${ARCH_DIR}/pl011.c kernel/core/devicetree/devicetree.c)
   # Strict alignment: device memory and early boot must not see unaligned access.
   set(ARCH_OPTIONS -mgeneral-regs-only -mstrict-align)
 else()

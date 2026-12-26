@@ -53,17 +53,20 @@ fault_entry:
     stp     x26, x27, [sp, #208]
     stp     x28, x29, [sp, #224]
     str     x30, [sp, #240]
-    /* A synchronous fault on the guarded read below is an answer, not a crash.
+    /* A synchronous fault on a guarded access below is an answer, not a crash.
      * Returning restores the stack selection along with the other state. */
-    mrs     x2, elr_el1
-    adrp    x1, guarded_read
-    add     x1, x1, :lo12:guarded_read
-    cmp     x2, x1
-    b.ne    fault_report
     tst     x0, #3
     b.ne    fault_report
-    adrp    x1, guarded_read_failed
-    add     x1, x1, :lo12:guarded_read_failed
+    mrs     x2, elr_el1
+    adr     x1, guarded_read
+    cmp     x2, x1
+    adr     x1, guarded_read_failed
+    b.eq    fault_return
+    adr     x1, guarded_write
+    cmp     x2, x1
+    adr     x1, guarded_write_failed
+    b.ne    fault_report
+fault_return:
     msr     elr_el1, x1
     ldp     x2, x3, [sp, #16]
     ldp     x0, x1, [sp]
@@ -94,6 +97,18 @@ guarded_read:
     mov     w0, #1
     ret
 guarded_read_failed:
+    mov     w0, #0
+    ret
+
+/* bool arm64_can_write32(uint64_t address, uint32_t value): the same for a write. */
+.global arm64_can_write32
+arm64_can_write32:
+guarded_write:
+    str     w1, [x0]
+    dsb     sy
+    mov     w0, #1
+    ret
+guarded_write_failed:
     mov     w0, #0
     ret
 
