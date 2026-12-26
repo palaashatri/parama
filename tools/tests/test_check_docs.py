@@ -10,7 +10,7 @@ CHECKER = pathlib.Path(__file__).with_name('check_docs.py')
 bad = []
 
 
-def case(what, ok, page='', index='[Security](security.md)', security='# Security\n', linked_out=None):
+def case(what, ok, page='', index='[Security](security.md)', security='# Security\n', linked_out=None, alias=False):
     """One tree: docs/page.md holds `page`, the index lists it and `index`."""
     with tempfile.TemporaryDirectory() as tree, tempfile.TemporaryDirectory() as outside:
         root = pathlib.Path(tree)
@@ -20,7 +20,9 @@ def case(what, ok, page='', index='[Security](security.md)', security='# Securit
         for name, text in (('README.md', '# R\n'), ('AGENTS.md', '# A\n'), ('docs/page.md', page),
                            ('docs/security.md', security),
                            ('docs/README.md', f'[Page](page.md)\n\n{index}\n')):
-            (root / name).write_text(text, encoding='utf-8')
+            (root / name).write_text(text.replace('{tree}', root.name), encoding='utf-8')
+        if alias:  # docs/again is a second way to the same pages.
+            (root / 'docs/again').symlink_to(root / 'docs')
         if linked_out is not None:  # README.md becomes a link to a file outside the tree.
             (pathlib.Path(outside) / 'R.md').write_text(linked_out, encoding='utf-8')
             (root / 'README.md').unlink()
@@ -69,6 +71,9 @@ case('an encoded space in a file name', True, '[a](/docs/security%2Emd)\n')
 case('an encoded anchor', True, '[a](security.md#%73ecurity)\n')
 case('an empty link', True, '[a]()\n![b]()\n')
 case('a page that is a link out of the repository', False, linked_out='# R\n\n[a](#r)\n')
+case('a way out of the repository and back in', False, '[a](../../{tree}/docs/security.md)\n')
+case('a way through a symbolic link', False, '[a](again/security.md)\n', alias=True)
+case('up and down again inside the repository', True, '[a](../docs/security.md)\n')
 
 for line in bad:
     print(f'[DOCS-TEST][FAIL] {line}', file=sys.stderr)

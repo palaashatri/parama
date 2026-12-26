@@ -22,12 +22,6 @@ bash tools/tests/test_qa_keeps_report.sh
     -Ikernel/include tools/tests/test_devicetree.c kernel/core/devicetree/devicetree.c \
     -o build/tests/test_devicetree
 ./build/tests/test_devicetree
-# The nightly workflow skips these: a documentation error must not hold back an ISO.
-if [[ "${PARAMA_SKIP_DOCS:-}" != 1 ]]; then
-    python3 tools/tests/test_check_docs.py
-    python3 tools/tests/check_docs.py
-fi
-python3 tools/tests/test_workflows.py
 "$CC" -std=c2x -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -Ikernel/arch/arm64 tools/tests/test_pl011.c kernel/arch/arm64/pl011.c \
     -o build/tests/test_pl011
@@ -42,3 +36,10 @@ for pair in "build/kernel.elf x86_64" "build/arm64/kernel.elf arm64" "build/arm6
     checked=$((checked + 1))
 done
 [[ $checked -gt 0 ]] || { echo '[CHECK][FAIL] No kernel built; run build.sh first' >&2; exit 1; }
+# Documentation and workflows, last so that their failure hides no other result. The
+# nightly workflow skips them: neither may hold back an ISO.
+if [[ "${PARAMA_SKIP_REPO_CHECKS:-}" != 1 ]]; then
+    python3 tools/tests/test_check_docs.py
+    python3 tools/tests/check_docs.py
+    python3 tools/tests/test_workflows.py
+fi
