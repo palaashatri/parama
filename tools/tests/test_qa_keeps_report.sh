@@ -61,9 +61,11 @@ broken() { # <what> <sed program for a copy of ci.yml>
 }
 # The first job's lines end where the ARM64 job starts.
 broken 'a job with no report upload' '1,/build-and-boot-arm64:/{/build\/qa\//d}'
+broken 'a job whose paths go to another action' '1,/build-and-boot-arm64:/s#actions/upload-artifact@#actions/cache@#'
 broken 'a job uploading the other CPU only' '1,/build-and-boot-arm64:/s#build/qa/qemu\*#build/qa/qemu-arm64*#'
 ! uploads "$ROOT/.github/workflows/ci.yml" >/dev/null 2>&1 || fault 'the upload check accepted a missing workflow'
-command -v xorriso >/dev/null || { echo '[QA-REPORT][SKIP] no xorriso'; exit 0; }
+# What follows needs xorriso; a failure above still counts without it.
+command -v xorriso >/dev/null || { echo '[QA-REPORT][SKIP] no xorriso'; exit "$failed"; }
 # ARM64: an ordinary ISO whose pair record a stopped rebuild has removed.
 iso "$copy/build/arm64/parama.iso" /boot/kernel.elf
 iso "$copy/build/arm64-fault/parama.iso" /boot/kernel.elf

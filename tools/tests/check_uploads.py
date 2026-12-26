@@ -30,7 +30,11 @@ files = {pathlib.Path(name).name: pathlib.Path(name) for name in sys.argv[1:]}
 bad = []
 for (name, job), report in REQUIRED.items():
     text = job_text(files[name].read_text(), job) if name in files else ""
-    patterns = [p for block in re.findall(r"^( +)path: \|\n((?:\1 +.*\n)+)", text, re.M)
+    # Only the paths of a step that uploads count: the same block elsewhere keeps nothing.
+    uploading = [step for step in re.split(r"^(?= {6}- )", text, flags=re.M)
+                 if re.search(r"^[ -]+uses: actions/upload-artifact@", step, re.M)]
+    patterns = [p for step in uploading
+                for block in re.findall(r"^( +)path: \|\n((?:\1 +.*\n)+)", step, re.M)
                 for p in block[1].split()]
     for tail in ("default/run-01.com1.log", "default/run-01.png", "summary.txt"):
         path = f"build/qa/{report}/20260101T000000Z.abc123/{tail}"
