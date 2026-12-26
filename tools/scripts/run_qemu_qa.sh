@@ -16,9 +16,11 @@
 #
 # Evidence: build/qa/qemu/<config>/run-NN.com1.log and run-NN.png, plus
 # build/qa/qemu/summary.txt (build/qa/qemu-arm64/ for arm64). That report is
-# replaced only by a run that reaches its end; one that stops earlier leaves it,
-# and leaves its own logs in build/qa/qemu.next.*/. An ISO kept inside the report
-# folders is refused, since they are removed.
+# replaced only by a run that reaches its end. A run that stops earlier leaves it
+# in place, except between the two moves that publish the new one, when the old
+# one is in qemu.old (qemu-arm64.old). Such a run keeps its own logs in
+# qemu.next.*/ (qemu-arm64.next.*/). An ISO kept inside the report folders is
+# refused, since they are removed.
 # build/qemu-com1.log is the last x86_64 log (CI artifact).
 # One run per CPU at a time in a checkout; a second one is refused. A run waits for
 # a build in progress, and builds wait while it takes its copies.
@@ -33,7 +35,7 @@ while [[ $# -gt 0 ]]; do
         --arch) ARCH="${2:?--arch needs a value}"; shift 2 ;;
         --runs) RUNS="${2:?--runs needs a value}"; shift 2 ;;
         --resolution) RESOLUTIONS+=("${2:?--resolution needs a value}"); shift 2 ;;
-        -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}"; exit 0 ;;
         -*) echo "[QEMU][ERROR] Unknown option: $1" >&2; exit 2 ;;
         *) ISO="$1"; shift ;;
     esac

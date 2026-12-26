@@ -33,6 +33,13 @@ refused() { # <cpu> <report folder> <expected refusal>
         failed=1
     fi
 }
+# A run that stops early leaves its logs beside the report: every workflow that
+# uploads reports must pick those up too.
+if narrow="$(grep -HnE '^ +build/qa/qemu(-arm64)?/' "$ROOT"/.github/workflows/*.yml)"; then
+    echo '[QA-REPORT][FAIL] these uploads miss the logs of an unfinished run:' >&2
+    echo "$narrow" >&2
+    exit 1
+fi
 command -v xorriso >/dev/null || { echo '[QA-REPORT][SKIP] no xorriso'; exit 0; }
 # ARM64: an ordinary ISO whose pair record a stopped rebuild has removed.
 iso "$copy/build/arm64/parama.iso" /boot/kernel.elf
@@ -64,7 +71,7 @@ else
     cat > "$copy/bin/python3" <<'SHIM'
 #!/bin/sh
 # With QA_PID set, the run is killed outright while it is booting.
-[ -z "${QA_PID:-}" ] || { kill -KILL "$QA_PID"; exit 1; }
+[ -z "${QA_PID:-}" ] || { touch "$KILL_MARK"; kill -KILL "$QA_PID"; exit 1; }
 echo '[QEMU][PASS] stand-in'
 SHIM
     cat > "$copy/failing-mv/mv" <<SHIM
@@ -94,9 +101,11 @@ SHIM
     # that fail to put their own in place.
     last_report
     status=0
-    QA_PATH="$copy/bin:$PATH" bash -c 'export QA_PID=$$; PATH="$QA_PATH" exec bash "$0"' \
+    rm -f -- "$copy/kill-reached"
+    KILL_MARK="$copy/kill-reached" QA_PATH="$copy/bin:$PATH" bash -c 'export QA_PID=$$; PATH="$QA_PATH" exec bash "$0"' \
         "$copy/tools/scripts/run_qemu_qa.sh" >"$copy/qa.log" 2>&1 || status=$?
     [[ $status -ne 0 ]] || fault 'the run that should have been killed finished'
+    [[ -e "$copy/kill-reached" ]] || fault 'the run stopped before it was booting, so nothing was interrupted'
     [[ "$(cat "$copy/build/qa/qemu/summary.txt" 2>/dev/null)" == 'the last run' ]] \
         || fault 'a run killed while booting lost the last report'
     for attempt in 1 2; do

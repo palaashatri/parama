@@ -60,9 +60,9 @@ jobs:
           name: parama-nightly-evidence
           path: |
             build/qemu-com1.log
-            build/qa/qemu/**/*.log
-            build/qa/qemu/**/*.png
-            build/qa/qemu/summary.txt
+            build/qa/qemu*/**/*.log
+            build/qa/qemu*/**/*.png
+            build/qa/qemu*/summary.txt
           if-no-files-found: warn
       - name: Stage nightly assets
         if: steps.gate.outputs.build == 'true' && github.ref == 'refs/heads/main'
