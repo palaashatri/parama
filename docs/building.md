@@ -64,9 +64,10 @@ bash tools/scripts/run_qemu_qa.sh --arch arm64 --runs 10 \
 ```
 
 Each boot is a fresh QEMU process. It must show the serial markers in order with no
-fatal error, report the screen mode that was asked for (Limine silently falls back when
-a mode is unavailable, so a mismatch fails), and match a host render of the same display
-code pixel for pixel. The ARM64 gate also starts at EL2, and checks that a deliberate bad
+fatal error (the ARM64 fault-test boot below instead reports the one it causes), report
+the screen mode that was asked for (Limine silently falls back when a mode is
+unavailable, so a mismatch fails), and match a host render of the same display code
+pixel for pixel. The ARM64 gate also starts at EL2, and checks that a deliberate bad
 read is caught and described. Logs, screenshots and a summary are kept under `build/qa/`.
 The firmware offers no mode below 640x480, so `320x200` is covered only by a unit test.
 
